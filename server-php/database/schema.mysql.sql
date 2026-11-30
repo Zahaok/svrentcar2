@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NOT NULL,           -- password_hash() / bcrypt
   role ENUM('driver','manager','admin') NOT NULL DEFAULT 'driver',
   must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+  -- Индивидуальные проценты заработка водителя (задаёт администратор).
+  -- NULL = «использовать глобальную настройку расчётов» (страница «Настройки»).
+  rate_wheely_pct   DECIMAL(5,2) NULL DEFAULT NULL,  -- % от чистого заработка Wheely
+  rate_yandex_pct   DECIMAL(5,2) NULL DEFAULT NULL,  -- % от общего дохода Яндекс
+  rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL,  -- % от дохода по личной аренде
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_login_at TIMESTAMP NULL DEFAULT NULL,
   INDEX idx_users_role (role)
@@ -107,4 +112,10 @@ CREATE TABLE IF NOT EXISTS report_edit_logs (
 --     ADD COLUMN day   TINYINT NOT NULL DEFAULT 0 AFTER month;
 --   ALTER TABLE weekly_reports DROP INDEX uniq_user_year_week,
 --     ADD UNIQUE KEY uniq_user_year_week (user_id, period, year, week_number, month, day);
+--
+-- АПГРЕЙД: индивидуальные проценты заработка водителей (страница «Пользователи»):
+--   ALTER TABLE users
+--     ADD COLUMN rate_wheely_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER must_change_password,
+--     ADD COLUMN rate_yandex_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_wheely_pct,
+--     ADD COLUMN rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_yandex_pct;
 -- ============================================================

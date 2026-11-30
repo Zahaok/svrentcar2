@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { User, Role } from '../types';
+import { Role } from '../types';
+import { PublicUser as User } from '../utils/api';
 import { DEFAULT_SETTINGS, DriverRates, getDriverRates, subscribeDriverRates } from '../utils/settings';
 import { Users, Plus, Edit2, Trash2, KeyRound, ShieldAlert, Percent, X, CheckCircle2 } from 'lucide-react';
 
@@ -96,7 +97,7 @@ export default function UsersPage() {
         if (!rr.success) { setError(rr.error || 'Не удалось сохранить проценты'); return; }
       }
     } else {
-      res = await adminCreateUser({ username, email, password, role });
+      res = await adminCreateUser(username, email, role, password);
       // id созданного пользователя берём из обновлённого списка (по email)
       if (res.success && role === 'driver' && payload) {
         const created = usersList.find(u => u.email.toLowerCase() === email.toLowerCase());

@@ -118,6 +118,9 @@ try {
         json_out(200, ['user' => public_user($user)]);
     } elseif ($path === '/users' || str_starts_with($path, '/users/')) {
         route_users($method, substr($path, strlen('/users')));
+    } elseif ($path === '/driver-rates' && $method === 'GET') {
+        // Индивидуальные проценты водителей (карта user_id -> rates) — только администратор.
+        route_users($method, '/driver-rates');
     } elseif ($path === '/reports' || str_starts_with($path, '/reports/')) {
         route_reports($method, substr($path, strlen('/reports')));
     } elseif ($path === '/dev/outbox' && $method === 'GET') {

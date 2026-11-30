@@ -52,6 +52,19 @@ class UsersRepo
         Db::run('UPDATE users SET username = ?, email = ?, role = ? WHERE id = ?', [$username, $email, $role, $id]);
     }
 
+    // Индивидуальные проценты заработка водителя: map колонок => float|null (см. http.php).
+    public static function updateRates(int $id, array $cols): void
+    {
+        $sets = [];
+        $params = [];
+        foreach ($cols as $col => $val) {
+            $sets[]   = "$col = ?";
+            $params[] = $val;
+        }
+        $params[] = $id;
+        Db::run('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = ?', $params);
+    }
+
     public static function remove(int $id): void
     {
         Db::run('DELETE FROM auth_tokens WHERE user_id = ?', [$id]);

@@ -17,9 +17,12 @@ export interface OwnRentBreakdown {
   managerRepayment: number;   // сумма, подлежащая возврату руководителю (70% от общего дохода)
 }
 
+// Отчёт (или его часть) + необязательный user_id — по нему берутся
+// индивидуальные проценты водителя (см. utils/settings.ts).
+type OwnRentSource = Partial<Pick<WeeklyReport, 'own_rent_gross'>> & { user_id?: string | number };
+
 export function getOwnRentBreakdown(
-  report: Pick<WeeklyReport, 'own_rent_gross'> |
-    Partial<Pick<WeeklyReport, 'own_rent_gross'>> & { user_id?: string | number },
+  report: OwnRentSource,
   userId?: string | number | null
 ): OwnRentBreakdown {
   const gross = num(report.own_rent_gross);

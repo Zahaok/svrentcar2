@@ -14,7 +14,7 @@ import { getOwnRentBreakdown } from '../utils/ownRent';
 import { calculateDriverPayout } from '../utils/calculations';
 import { toPayoutInput } from '../utils/wheely';
 import { subscribeSettings, subscribeDriverRates } from '../utils/settings';
-import { User } from '../types';
+import { PublicUser as User } from '../utils/api';
 
 export default function DashboardPage() {
   const { user, usersList } = useAuth();

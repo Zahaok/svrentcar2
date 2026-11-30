@@ -24,9 +24,12 @@ export interface YandexBreakdown {
   managerRepayment: number;   // сумма, подлежащая возврату руководителю (65% от общего дохода)
 }
 
+// Отчёт (или его часть) + необязательный user_id — по нему берутся
+// индивидуальные проценты водителя (см. utils/settings.ts).
+type YandexSource = Partial<Pick<WeeklyReport, 'yandex_gross' | 'yandex_tips' | 'zsd'>> & { user_id?: string | number };
+
 export function getYandexBreakdown(
-  report: Pick<WeeklyReport, 'yandex_gross' | 'yandex_tips' | 'zsd'> |
-    Partial<Pick<WeeklyReport, 'yandex_gross' | 'yandex_tips' | 'zsd'>> & { user_id?: string | number },
+  report: YandexSource,
   userId?: string | number | null
 ): YandexBreakdown {
   const gross = num(report.yandex_gross);
