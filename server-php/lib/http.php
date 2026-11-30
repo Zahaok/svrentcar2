@@ -39,6 +39,49 @@ function unauthorized(string $msg = 'Требуется авторизация')
 function forbidden(string $msg = 'Недостаточно прав'): never         { json_out(403, ['error' => $msg]); }
 function notfound(string $msg = 'Не найдено'): never                { json_out(404, ['error' => $msg]); }
 
+// ─── Индивидуальные проценты заработка водителей ────────────────────────────
+// Хранятся в таблице users в колонках rate_wheely_pct / rate_yandex_pct /
+// rate_own_rent_pct (NULL = «использовать глобальную настройку расчётов»).
+const DRIVER_RATE_COLUMNS = [
+    'wheelySharePct'  => 'rate_wheely_pct',
+    'yandexSharePct'  => 'rate_yandex_pct',
+    'ownRentSharePct' => 'rate_own_rent_pct',
+];
+
+// Строка пользователя -> DTO { wheelySharePct, yandexSharePct, ownRentSharePct } | null
+function driver_rates_of(?array $u): ?array
+{
+    if (!$u) return null;
+    $out = [];
+    foreach (DRIVER_RATE_COLUMNS as $key => $col) {
+        $v = $u[$col] ?? null;
+        $out[$key] = ($v === null || $v === '') ? null : round((float)$v, 2);
+    }
+    // Полностью пустой набор = «проценты не настроены» (расчёт по глобальным).
+    return array_filter($out, fn($v) => $v !== null) !== [] ? $out : null;
+}
+
+// Payload rates -> map колонок (число 1..99 или NULL). null/[] на входе = сброс всех.
+// Бросает InvalidArgumentException при некорректном значении.
+function normalize_driver_rates(mixed $rates): array
+{
+    if ($rates === null || $rates === [] || $rates === false) {
+        return array_fill_keys(array_values(DRIVER_RATE_COLUMNS), null);
+    }
+    if (!is_array($rates)) throw new InvalidArgumentException('rates должен быть объектом или null');
+    $cols = [];
+    foreach (DRIVER_RATE_COLUMNS as $key => $col) {
+        if (!array_key_exists($key, $rates)) { $cols[$col] = null; continue; }
+        $v = $rates[$key];
+        if ($v === null || $v === '') { $cols[$col] = null; continue; }
+        if (!is_numeric($v)) throw new InvalidArgumentException("Поле '$key' должно быть числом");
+        $n = (float)$v;
+        if ($n < 1 || $n > 99) throw new InvalidArgumentException("Поле '$key' должно быть от 1 до 99");
+        $cols[$col] = round($n, 2);
+    }
+    return $cols;
+}
+
 // Публичное представление пользователя — password_hash НИКОГДА не отдаётся клиенту
 function public_user(?array $u): ?array
 {
@@ -51,6 +94,7 @@ function public_user(?array $u): ?array
         'must_change_password' => (bool)$u['must_change_password'],
         'created_at'           => $u['created_at'],
         'last_login_at'        => $u['last_login_at'] ?? null,
+        'rates'                => driver_rates_of($u),
     ];
 }
 

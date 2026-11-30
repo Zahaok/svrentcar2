@@ -1,233 +1,279 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { User, Role } from '../types';
-import { UserPlus, Trash2, Edit2, Shield, X, Check, KeyRound, MailWarning, Copy, AlertTriangle } from 'lucide-react';
+import { Role } from '../types';
+import { PublicUser as User } from '../utils/api';
+import { DEFAULT_SETTINGS, DriverRates, getDriverRates, subscribeDriverRates } from '../utils/settings';
+import { Users, Plus, Edit2, Trash2, KeyRound, ShieldAlert, Percent, X, CheckCircle2 } from 'lucide-react';
+
+const roleLabels: Record<Role, string> = { admin: 'Администратор', manager: 'Руководитель', driver: 'Водитель' };
+const roleColors: Record<Role, string> = {
+  admin: 'bg-purple-100 text-purple-800',
+  manager: 'bg-blue-100 text-blue-800',
+  driver: 'bg-gray-100 text-gray-700'
+};
+
+// Ключи индивидуальных процентов водителя
+type RateKey = keyof DriverRates;
+const RATE_FIELDS: { key: RateKey; title: string; def: number }[] = [
+  { key: 'wheelySharePct', title: 'Доля по Wheely', def: DEFAULT_SETTINGS.wheelySharePct },
+  { key: 'yandexSharePct', title: 'Доля по Яндекс', def: DEFAULT_SETTINGS.yandexSharePct },
+  { key: 'ownRentSharePct', title: 'Доля личной аренды', def: DEFAULT_SETTINGS.ownRentSharePct },
+];
 
 export default function UsersPage() {
-  const { usersList, adminCreateUser, adminUpdateUser, adminDeleteUser, adminResetUserPassword, user: currentUser } = useAuth();
+  const { usersList, adminCreateUser, adminUpdateUser, adminDeleteUser, adminResetUserPassword, adminSaveDriverRates, user: currentUser } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>('driver');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  // После создания показываем временный пароль (он известен только админу) и факт отправки письма
-  const [createdInfo, setCreatedInfo] = useState<{ username: string; email: string; temp_password: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [password, setPassword] = useState('');
+  // Индивидуальные проценты водителя ('' = использовать глобальную настройку)
+  const [rates, setRates] = useState<Record<RateKey, string>>({ wheelySharePct: '', yandexSharePct: '', ownRentSharePct: '' });
+  // Реактивность: показываем актуальные значения после сохранения
+  const [, setRatesTick] = useState(0);
+  useEffect(() => subscribeDriverRates(() => setRatesTick(t => t + 1)), []);
+
+  if (currentUser?.role !== 'admin') {
+    return (
+      <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-12 text-center">
+        <ShieldAlert className="w-12 h-12 mx-auto mb-4 text-red-500" />
+        <h2 className="text-xl font-bold text-gray-900 mb-2">Доступ запрещён</h2>
+        <p className="text-gray-600">Управление пользователями доступно только администратору.</p>
+      </div>
+    );
+  }
 
   const users = usersList;
 
-  const handleDelete = async (id: string) => {
-    if (id === currentUser?.id) { setError('Нельзя удалить свой аккаунт'); return; }
-    if (!confirm('Удалить пользователя?')) return;
-    setError(''); setNotice('');
-    const r = await adminDeleteUser(id);
-    if (!r.success) setError(r.error || 'Ошибка удаления');
+  const resetForm = () => {
+    setShowForm(false);
+    setEditingUser(null);
+    setUsername(''); setEmail(''); setPassword(''); setRole('driver');
+    setRates({ wheelySharePct: '', yandexSharePct: '', ownRentSharePct: '' });
+    setError('');
   };
 
-  const handleAdminReset = async (u: User) => {
-    if (!confirm(`Отправить ${u.email} письмо со ссылкой для смены пароля? После сброса вход будет требовать установки нового пароля.`)) return;
-    setError(''); setNotice('');
-    const r = await adminResetUserPassword(u.id);
-    if (r.success) setNotice(r.message || 'Письмо отправлено');
-    else setError(r.error || 'Ошибка сброса');
+  const openEdit = (u: User) => {
+    setEditingUser(u);
+    setUsername(u.username); setEmail(u.email); setRole(u.role); setPassword('');
+    const r = u.rates ?? getDriverRates(u.id) ?? {};
+    setRates({
+      wheelySharePct: r.wheelySharePct != null ? String(r.wheelySharePct) : '',
+      yandexSharePct: r.yandexSharePct != null ? String(r.yandexSharePct) : '',
+      ownRentSharePct: r.ownRentSharePct != null ? String(r.ownRentSharePct) : '',
+    });
+    setShowForm(true);
+    setError(''); setInfo('');
+  };
+
+  const ratesPayload = (): Record<RateKey, number | null> | null => {
+    const out: Record<RateKey, number | null> = { wheelySharePct: null, yandexSharePct: null, ownRentSharePct: null };
+    let any = false;
+    for (const f of RATE_FIELDS) {
+      const raw = rates[f.key].trim().replace(',', '.');
+      if (raw === '') continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n)) { setError(`Процент «${f.title}» должен быть числом`); return null; }
+      if (n < 1 || n > 99) { setError(`Процент «${f.title}» должен быть от 1 до 99`); return null; }
+      out[f.key] = n; any = true;
+    }
+    return any ? out : null; // null — снять индивидуальные проценты (вернуться к глобальным)
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(''); setNotice(''); setCreatedInfo(null);
-    setBusy(true);
-    try {
-      if (editingUser) {
-        const r = await adminUpdateUser(editingUser.id, { username, email, role });
-        if (!r.success) { setError(r.error || 'Ошибка'); return; }
-      } else {
-        const r = await adminCreateUser(username, email, role, password || undefined);
-        if (!r.success) { setError(r.error || 'Ошибка'); return; }
-        setCreatedInfo({ username, email, temp_password: r.temp_password || '' });
+    setError(''); setInfo('');
+    const payload = role === 'driver' ? ratesPayload() : null;
+    if (payload === null && role === 'driver' && error) return;
+
+    let res;
+    if (editingUser) {
+      res = await adminUpdateUser(editingUser.id, { username, email, role });
+      if (res.success && editingUser.role === 'driver' || res.success && role === 'driver') {
+        const rr = await adminSaveDriverRates(editingUser.id, payload);
+        if (!rr.success) { setError(rr.error || 'Не удалось сохранить проценты'); return; }
       }
-      setShowForm(false);
-      setUsername(''); setEmail(''); setPassword(''); setRole('driver'); setEditingUser(null);
-    } finally {
-      setBusy(false);
+    } else {
+      res = await adminCreateUser(username, email, role, password);
+      // id созданного пользователя берём из обновлённого списка (по email)
+      if (res.success && role === 'driver' && payload) {
+        const created = usersList.find(u => u.email.toLowerCase() === email.toLowerCase());
+        if (created) await adminSaveDriverRates(created.id, payload);
+      }
     }
+    if (res.success) {
+      resetForm();
+      if (!editingUser && password) setInfo(`Пользователь создан. Передайте ему пароль: ${password}`);
+      else setInfo('Изменения сохранены');
+      setTimeout(() => setInfo(''), 4000);
+    } else setError(res.error || 'Ошибка');
   };
 
-  const handleEdit = (u: User) => {
-    setEditingUser(u);
-    setUsername(u.username);
-    setEmail(u.email);
-    setRole(u.role);
-    setShowForm(true);
+  const handleDelete = async (id: string) => {
+    if (!confirm('Удалить пользователя и все его отчёты?')) return;
+    const res = await adminDeleteUser(id);
+    if (!res.success) setError(res.error || 'Не удалось удалить пользователя');
   };
 
-  const getRoleBadge = (role: Role) => {
-    const styles: Record<Role, string> = {
-      admin: 'bg-red-100 text-red-600 border-red-200',
-      manager: 'bg-blue-100 text-blue-600 border-blue-200',
-      driver: 'bg-emerald-100 text-emerald-600 border-emerald-200'
-    };
-    const labels: Record<Role, string> = {
-      admin: 'Администратор',
-      manager: 'Руководитель',
-      driver: 'Водитель'
-    };
-    return (
-      <span className={`px-2 py-0.5 rounded-full text-xs border whitespace-nowrap ${styles[role]}`}>
-        {labels[role]}
-      </span>
-    );
+  const handleResetPassword = async (u: User) => {
+    if (!confirm(`Сбросить пароль пользователя «${u.username}»? Ему будет отправлено письмо со ссылкой для установки нового пароля.`)) return;
+    const res = await adminResetUserPassword(u.id);
+    if (res.success) alert(res.message || 'Ссылка для смены пароля отправлена на почту пользователя.');
+    else alert(res.error || 'Не удалось отправить ссылку');
+  };
+
+  const ratesSummary = (u: User): string => {
+    const r = u.rates ?? getDriverRates(u.id);
+    if (!r) return 'Глобальные настройки';
+    const parts = RATE_FIELDS
+      .filter(f => (r as any)[f.key] != null)
+      .map(f => `${f.title}: ${(r as any)[f.key]}%`);
+    return parts.length ? parts.join(' · ') : 'Глобальные настройки';
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-2xl font-bold text-gray-900">Управление пользователями</h1>
-        <button onClick={() => { setShowForm(true); setEditingUser(null); setUsername(''); setEmail(''); setPassword(''); setCreatedInfo(null); }}
-          className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded-lg transition-all">
-          <UserPlus className="w-4 h-4" /> Добавить
-        </button>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <Users className="w-6 h-6" /> Пользователи
+        </h1>
+        {!showForm && (
+          <button onClick={() => { resetForm(); setShowForm(true); }}
+            className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded-lg transition-all">
+            <Plus className="w-4 h-4" /> Добавить пользователя
+          </button>
+        )}
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /><span>{error}</span>
-        </div>
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm">{error}</div>
       )}
-      {notice && (
-        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{notice}</div>
-      )}
-
-      {createdInfo && (
-        <div className="bg-white shadow-sm border border-amber-200 rounded-xl p-5 space-y-3">
-          <div className="flex items-center gap-2 text-amber-700 font-medium">
-            <MailWarning className="w-5 h-5" /> Пользователь создан — приглашение отправлено на почту
-          </div>
-          <p className="text-sm text-gray-600">
-            {createdInfo.username} &lt;{createdInfo.email}&gt; получил(а) письмо со ссылкой активации.
-            Передайте ему временный пароль — при первом входе система <b>потребует сменить его</b>.
-          </p>
-          <div className="flex items-center gap-2">
-            <code className="px-3 py-2 bg-gray-100 border border-gray-200 rounded-lg text-gray-900 font-mono select-all">
-              {createdInfo.temp_password}
-            </code>
-            <button type="button" onClick={() => navigator.clipboard?.writeText(createdInfo.temp_password)}
-              className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg" title="Скопировать">
-              <Copy className="w-4 h-4" />
-            </button>
-          </div>
+      {info && (
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" /> {info}
         </div>
       )}
 
       {showForm && (
-        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-6">
-          <h3 className="text-gray-900 font-medium mb-4">
-            {editingUser ? 'Редактирование пользователя' : 'Новый пользователь'}
-          </h3>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="bg-white shadow-sm border border-gray-200 rounded-xl p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-gray-900">{editingUser ? 'Редактировать пользователя' : 'Новый пользователь'}</h2>
+            <button type="button" onClick={resetForm} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100" title="Закрыть">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-gray-600 text-sm mb-1 block">Имя пользователя *</label>
+              <input type="text" value={username} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)} required
+                className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            </div>
+            <div>
+              <label className="text-gray-600 text-sm mb-1 block">Email *</label>
+              <input type="email" value={email} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)} required
+                className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            </div>
+            <div>
+              <label className="text-gray-600 text-sm mb-1 block">Роль *</label>
+              <select value={role} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setRole(e.target.value as Role)}
+                className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <option value="driver">Водитель</option>
+                <option value="manager">Руководитель</option>
+                <option value="admin">Администратор</option>
+              </select>
+            </div>
+            {!editingUser && (
               <div>
-                <label className="text-gray-600 text-sm mb-1 block">Имя</label>
-                <input type="text" value={username} onChange={e => setUsername(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" required />
+                <label className="text-gray-600 text-sm mb-1 block">Пароль * (мин. 8 символов, буквы и цифры)</label>
+                <input type="text" value={password} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)} required minLength={8}
+                  className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" />
               </div>
-              <div>
-                <label className="text-gray-600 text-sm mb-1 block">Email</label>
-                <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" required />
+            )}
+          </div>
+
+          {role === 'driver' && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Percent className="w-4 h-4 text-amber-600" />
+                <h3 className="text-sm font-semibold text-gray-900">Проценты заработка водителя</h3>
               </div>
-              {!editingUser && (
-                <div>
-                  <label className="text-gray-600 text-sm mb-1 block">Временный пароль <span className="text-gray-500">(необязательно)</span></label>
-                  <input type="text" value={password} onChange={e => setPassword(e.target.value)} placeholder="Оставьте пустым — сгенерируем автоматически"
-                    className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-400" />
-                  <p className="text-gray-500 text-xs mt-1">На почту уйдёт письмо-приглашение со ссылкой активации; при первом входе потребуется смена пароля.</p>
-                </div>
-              )}
-              <div>
-                <label className="text-gray-600 text-sm mb-1 block">Роль</label>
-                <select value={role} onChange={e => setRole(e.target.value as Role)}
-                  className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400">
-                  <option value="driver">Водитель</option>
-                  <option value="manager">Руководитель</option>
-                  <option value="admin">Администратор</option>
-                </select>
+              <p className="text-xs text-gray-600 -mt-1">
+                Пустое поле = используется глобальная настройка из «Настроек расчётов»
+                (сейчас: Wheely {DEFAULT_SETTINGS.wheelySharePct}% → задаётся админом, Яндекс, аренда).
+                Все суммы в отчётах этого водителя будут считаться по указанным здесь процентам.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {RATE_FIELDS.map(f => (
+                  <div key={f.key}>
+                    <label className="text-gray-600 text-xs mb-1 block">{f.title} (%)</label>
+                    <input type="number" min={1} max={99} step={0.5}
+                      placeholder={`Глобально: ${f.def}%`}
+                      value={rates[f.key]}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRates(prev => ({ ...prev, [f.key]: e.target.value }))}
+                      className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                  </div>
+                ))}
               </div>
             </div>
-            <div className="flex gap-3">
-              <button type="submit" disabled={busy}
-                className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-medium rounded-lg transition-all">
-                <Check className="w-4 h-4" /> Сохранить
-              </button>
-              <button type="button" onClick={() => { setShowForm(false); setEditingUser(null); }}
-                className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-900 rounded-lg transition-all">
-                <X className="w-4 h-4" /> Отмена
-              </button>
-            </div>
-          </form>
-        </div>
+          )}
+
+          <div className="flex gap-3">
+            <button type="submit" className="px-6 py-2 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded-lg transition-all">
+              {editingUser ? 'Сохранить' : 'Создать'}
+            </button>
+            <button type="button" onClick={resetForm} className="px-6 py-2 bg-gray-100 hover:bg-gray-200 text-gray-900 rounded-lg transition-all">
+              Отмена
+            </button>
+          </div>
+        </form>
       )}
 
       <div className="bg-white shadow-sm border border-gray-200 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-gray-200">
-                <th className="text-left px-5 py-3 text-gray-600 text-sm font-medium">Пользователь</th>
-                <th className="text-left px-5 py-3 text-gray-600 text-sm font-medium">Email</th>
-                <th className="text-left px-5 py-3 text-gray-600 text-sm font-medium">Роль</th>
-                <th className="text-left px-5 py-3 text-gray-600 text-sm font-medium">Статус</th>
-                <th className="text-right px-5 py-3 text-gray-600 text-sm font-medium">Действия</th>
+        <table className="w-full">
+          <thead className="bg-gray-50">
+            <tr>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Пользователь</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Роль</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Проценты заработка</th>
+              <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Действия</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {users.map(u => (
+              <tr key={u.id} className="hover:bg-gray-50">
+                <td className="px-6 py-4">
+                  <p className="text-gray-900 font-medium">{u.username}</p>
+                  <p className="text-gray-600 text-sm">{u.email}</p>
+                </td>
+                <td className="px-6 py-4">
+                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${roleColors[u.role]}`}>{roleLabels[u.role]}</span>
+                </td>
+                <td className="px-6 py-4">
+                  {u.role === 'driver' ? (
+                    <span className="text-xs text-gray-600">{ratesSummary(u)}</span>
+                  ) : (
+                    <span className="text-xs text-gray-400">—</span>
+                  )}
+                </td>
+                <td className="px-6 py-4 text-right space-x-1 whitespace-nowrap">
+                  <button onClick={() => handleResetPassword(u)} title="Сбросить пароль (письмо со ссылкой)"
+                    className="p-2 text-violet-600 hover:bg-violet-50 rounded-lg transition-all"><KeyRound className="w-4 h-4" /></button>
+                  <button onClick={() => openEdit(u)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Редактировать">
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  {u.id !== currentUser?.id && (
+                    <button onClick={() => handleDelete(u.id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-all" title="Удалить">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {users.map(u => (
-                <tr key={u.id} className="border-b border-gray-200 hover:bg-gray-100/70">
-                  <td className="px-5 py-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
-                        <Shield className="w-4 h-4 text-gray-600" />
-                      </div>
-                      <span className="text-gray-900 truncate max-w-[180px]">{u.username}</span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-3 text-gray-600 break-all">{u.email}</td>
-                  <td className="px-5 py-3">{getRoleBadge(u.role)}</td>
-                  <td className="px-5 py-3">
-                    {u.must_change_password ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-orange-100 text-orange-700 border border-orange-200 whitespace-nowrap">
-                        <KeyRound className="w-3 h-3" /> Требуется смена пароля
-                      </span>
-                    ) : (
-                      <span className="text-gray-500 text-xs">Активен</span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <div className="flex justify-end gap-1">
-                      <button onClick={() => handleEdit(u)}
-                        className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Редактировать">
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button onClick={() => handleAdminReset(u)}
-                        className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-all" title="Сбросить пароль (письмо на почту)">
-                        <KeyRound className="w-4 h-4" />
-                      </button>
-                      <button onClick={() => handleDelete(u.id)}
-                        className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-all" title="Удалить">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {users.length === 0 && (
-                <tr><td colSpan={5} className="px-5 py-8 text-center text-gray-500">Нет пользователей</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

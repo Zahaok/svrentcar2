@@ -9,7 +9,7 @@ import { getOwnRentBreakdown } from '../utils/ownRent';
 import { Download, Filter, FileSpreadsheet, Car, User as UserIcon } from 'lucide-react';
 import { exportToCSV, exportToExcel } from '../utils/calculations';
 import { Chart, registerables } from 'chart.js';
-import { hourlyRentRate, getSettings, subscribeSettings } from '../utils/settings';
+import { hourlyRentRate, effectiveDriverRates, subscribeSettings, subscribeDriverRates } from '../utils/settings';
 
 Chart.register(...registerables);
 
@@ -82,9 +82,14 @@ export default function AnalyticsPage() {
   const [filterDriver, setFilterDriver] = useState('all');
   const [filterCar, setFilterCar] = useState('all');
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
-  // Реактивность на изменения настроек администратора (проценты/ставка аренды)
-  const [, setSettingsTick] = useState(0);
-  useEffect(() => subscribeSettings(() => setSettingsTick(t => t + 1)), []);
+  // Реактивность на изменения настроек администратора (проценты/ставка аренды),
+  // в т.ч. индивидуальных процентов водителей
+  const [settingsTick, setSettingsTick] = useState(0);
+  useEffect(() => {
+    const u1 = subscribeSettings(() => setSettingsTick(t => t + 1));
+    const u2 = subscribeDriverRates(() => setSettingsTick(t => t + 1));
+    return () => { u1(); u2(); };
+  }, []);
 
   const lineChartRef = useRef<HTMLCanvasElement>(null);
   const pieChartRef = useRef<HTMLCanvasElement>(null);
@@ -131,6 +136,9 @@ export default function AnalyticsPage() {
 
   const periodLabel = (r: any) => formatPeriodLabel(periodFromReport(r));
 
+  // Проценты водителя отчёта: индивидуальные (если заданы администратором), иначе глобальные
+  const ratesOf = (r: any) => effectiveDriverRates(r.user_id);
+
   // Line chart - weekly income dynamics
   useEffect(() => {
     if (!lineChartRef.current) return;
@@ -169,23 +177,25 @@ export default function AnalyticsPage() {
     });
 
     return () => { if (lineChartInstance.current) lineChartInstance.current.destroy(); };
-  }, [filteredReports, getSettings()]);
+  }, [filteredReports, settingsTick]);
 
   // Pie chart - income sources (по аналогии с расчётом выплаты)
   useEffect(() => {
     if (!pieChartRef.current) return;
     if (pieChartInstance.current) pieChartInstance.current.destroy();
 
-    const s = getSettings();
     const totalWheely = filteredReports.reduce((acc, r) => acc + getWheelyBreakdown(r).net, 0);
     const totalYandex = filteredReports.reduce((acc, r) => acc + getYandexBreakdown(r).net, 0);
     const totalOwnRent = filteredReports.reduce((acc, r) => acc + getOwnRentBreakdown(r).base, 0);
-    const totalHourly = filteredReports.reduce((acc, r) => acc + r.hourly_rent_hours * s.hourlyRentRateRub, 0);
+    const totalHourly = filteredReports.reduce((acc, r) => acc + r.hourly_rent_hours * hourlyRentRate(), 0);
+    // Подпись доли в легенде: единое значение, если у всех водителей оно совпадает (иначе — «по настройкам»)
+    const ownRentPcts = Array.from(new Set(filteredReports.map(r => ratesOf(r).ownRentSharePct)));
+    const ownRentShareLabel = ownRentPcts.length === 1 ? `${ownRentPcts[0]}%` : 'по настройкам водителей';
 
     pieChartInstance.current = new Chart(pieChartRef.current, {
       type: 'doughnut',
       data: {
-        labels: ['Wheely (к выплате)', 'Яндекс (чистый)', `Аренда собственная (${s.ownRentSharePct}%)`, 'Почасовая аренда'],
+        labels: ['Wheely (к выплате)', 'Яндекс (чистый)', `Аренда собственная (${ownRentShareLabel})`, 'Почасовая аренда'],
         datasets: [{
           data: [totalWheely, totalYandex, totalOwnRent, totalHourly],
           backgroundColor: ['#f59e0b', '#3b82f6', '#10b981', '#8b5cf6'],
@@ -223,7 +233,7 @@ export default function AnalyticsPage() {
     });
 
     return () => { if (pieChartInstance.current) pieChartInstance.current.destroy(); };
-  }, [filteredReports, getSettings()]);
+  }, [filteredReports, settingsTick]);
 
   // Bar chart - weekly revenue
   useEffect(() => {
@@ -260,7 +270,7 @@ export default function AnalyticsPage() {
     });
 
     return () => { if (barChartInstance.current) barChartInstance.current.destroy(); };
-  }, [filteredReports, getSettings()]);
+  }, [filteredReports, settingsTick]);
 
   const handleExportCSV = () => {
     exportToCSV(filteredReports, allUsers, `reports_${filterYear}.csv`);

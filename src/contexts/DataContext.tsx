@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { WeeklyReport, ReportEditLog, ReportPeriod } from '../types';
-import { generateId } from '../utils/calculations';
+import { generateId, calculateDriverPayout } from '../utils/calculations';
+import { toPayoutInput } from '../utils/wheely';
 import { migrateReport } from '../utils/wheely';
 import { initializeDemoData } from '../utils/demoData';
 import { periodOf, samePeriod, periodDuplicateMessage } from '../utils/period';
@@ -121,8 +122,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       persistLogs([...editLogs, ...newLogs]);
     }
 
+    // Если редактируем отчёт со «старым» итогом (без флага актуальных процентов),
+    // и поля не менялись — пересчитываем сумму к выплате по текущим процентам водителя,
+    // чтобы сохранённый total не расходился с раскладкой в UI.
+    const needsRecalc = report.rates_applied !== true
+      && Object.keys(data).every(k => k === 'rates_applied' || (data as any)[k] === (report as any)[k]);
+    const recalcPatch = needsRecalc
+      ? { total_driver_payout: calculateDriverPayout(toPayoutInput({ ...report, ...data } as WeeklyReport)), rates_applied: true }
+      : {};
+
     const updated = reports.map(r =>
-      r.id === id ? { ...r, ...data, updated_at: new Date().toISOString() } : r
+      r.id === id ? { ...r, ...recalcPatch, ...data, updated_at: new Date().toISOString() } : r
     );
     persistReports(updated);
   };

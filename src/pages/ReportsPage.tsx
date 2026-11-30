@@ -8,8 +8,9 @@ import { getWheelyBreakdown } from '../utils/wheely';
 import { getYandexBreakdown } from '../utils/yandex';
 import { getOwnRentBreakdown } from '../utils/ownRent';
 import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift } from 'lucide-react';
-import { hourlyRentRate, getSettings } from '../utils/settings';
-// Актуальные проценты из настроек администратора для подписей в UI
+import { hourlyRentRate, effectiveDriverRates } from '../utils/settings';
+// Актуальные проценты (глобальные настройки администратора либо индивидуальные
+// проценты водителя) для подписей в UI
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 // Пустое значение в числовых полях формы (чтобы не показывать «0» в пустых полях)
@@ -18,13 +19,16 @@ const toInputValue = (v: NumOrEmpty): string => (v === '' ? '' : String(v));
 
 interface ReportFormProps {
   report?: WeeklyReport;
-  userId: string;
+  userId: string;         // автор отчёта (user_id сохраняемого отчёта)
+  driverId?: string | number | null; // водитель, чьи проценты применяются к расчёту
   periodKind: PeriodKind;
   onSave: (data: any) => void;
   onCancel: () => void;
 }
 
-function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportFormProps) {
+function ReportForm({ report, userId, driverId, periodKind, onSave, onCancel }: ReportFormProps) {
+  // Процентами управляет администратор: глобальные настройки либо индивидуальные проценты водителя.
+  const effRates = effectiveDriverRates(driverId ?? userId);
   const currentYear = new Date().getFullYear();
   const currentWeek = getWeekNumber(new Date());
   const currentMonth = new Date().getMonth() + 1;
@@ -70,6 +74,7 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
   });
 
   const wheely = getWheelyBreakdown({
+    user_id: driverId ?? userId,
     wheely_gross: safe(wheelyGross),
     wheely_agent_fee: safe(wheelyAgentFee),
     wheely_airport_parking: safe(wheelyAirportParking),
@@ -78,13 +83,14 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
   });
 
   const yandex = getYandexBreakdown({
+    user_id: driverId ?? userId,
     yandex_gross: safe(yandexGross),
     yandex_tips: safe(yandexTips),
     zsd: safe(zsd),
   });
 
   // Собственная аренда: водителю 30%, остальное — возврат руководителю (70%)
-  const ownRent = getOwnRentBreakdown({ own_rent_gross: safe(ownRentGross) });
+  const ownRent = getOwnRentBreakdown({ user_id: driverId ?? userId, own_rent_gross: safe(ownRentGross) });
   // Wheely в расчёт не входит: 70% удерживает сервис и автоматически переводит работодателю, водитель ничего не должен.
   const totalManagerRepayment = yandex.managerRepayment + ownRent.managerRepayment;
 
@@ -98,6 +104,7 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
   const effectiveCompensations = safe(manualComp) + autoSober;
 
   const totalPayout = calculateDriverPayout({
+    user_id: driverId ?? userId,
     wheelyGross: safe(wheelyGross),
     wheelyAgentFee: safe(wheelyAgentFee),
     wheelyAirportParking: safe(wheelyAirportParking),
@@ -145,7 +152,9 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
       fines: safe(fines),
       zsdPayout: effZsdPayout, // вручную или автоподтянуто из ЗСД по Яндекс
       comment: comment.trim(),
-      total_driver_payout: safe(totalPayout)
+      total_driver_payout: safe(totalPayout),
+      // Итог рассчитан по актуальным процентам водителя (см. utils/settings.ts)
+      rates_applied: true
     });
   };
 
@@ -251,7 +260,7 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
             <label className="text-gray-600 text-sm mb-1 block">Общий доход Wheely (₽)</label>
             <input type="number" value={toInputValue(wheelyGross)} placeholder="0" onChange={handleNumberInput(setWheelyGross)}
               className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <p className="text-emerald-600 text-xs mt-1">Водителю {pct(getSettings().wheelySharePct / 100)} от чистого заработка: {formatCurrency(wheely.driverShare)}</p>
+            <p className="text-emerald-600 text-xs mt-1">Водителю {pct(effRates.wheelySharePct / 100)} от чистого заработка: {formatCurrency(wheely.driverShare)}</p>
           </div>
           <div>
             <label className="text-gray-600 text-sm mb-1 block">Агентское вознаграждение (−)</label>
@@ -320,16 +329,16 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
             <span className={`font-semibold ${wheely.netGross >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(wheely.netGross)}</span>
           </div>
           <div className="flex justify-between items-center">
-            <span className="text-gray-600">Водителю ({pct(getSettings().wheelySharePct / 100)} от чистого заработка)</span>
+            <span className="text-gray-600">Водителю ({pct(effRates.wheelySharePct / 100)} от чистого заработка)</span>
             <span className={`font-medium ${wheely.driverShare >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(wheely.driverShare)}</span>
           </div>
           <div className="flex justify-between items-center">
-            <span className="text-amber-600 font-medium">К выплате по Wheely ({pct(getSettings().wheelySharePct / 100)} + бонусы)</span>
+            <span className="text-amber-600 font-medium">К выплате по Wheely ({pct(effRates.wheelySharePct / 100)} + бонусы)</span>
             <span className={`font-bold ${wheely.net >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(wheely.base)}</span>
           </div>
           {wheely.managerShare > 0 && (
             <div className="flex justify-between items-center text-xs text-gray-400">
-              <span>{pct(1 - getSettings().wheelySharePct / 100)} удерживает сервис и отправляет работодателю автоматически — водителем не переводится</span>
+              <span>{pct(1 - effRates.wheelySharePct / 100)} удерживает сервис и отправляет работодателю автоматически — водителем не переводится</span>
               <span>{formatCurrency(wheely.managerShare)}</span>
             </div>
           )}
@@ -343,7 +352,7 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
             <label className="text-gray-600 text-sm mb-1 block">Общий доход Яндекс (₽)</label>
             <input type="number" value={toInputValue(yandexGross)} placeholder="0" onChange={handleNumberInput(setYandexGross)}
               className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <p className="text-emerald-600 text-xs mt-1">База водителю: {formatCurrency(yandex.base)} ({pct(getSettings().yandexSharePct / 100)})</p>
+            <p className="text-emerald-600 text-xs mt-1">База водителю: {formatCurrency(yandex.base)} ({pct(effRates.yandexSharePct / 100)})</p>
           </div>
           <div>
             <label className="text-gray-600 text-sm mb-1 block">Чаевые Яндекс (−)</label>
@@ -362,7 +371,7 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
         {/* Наглядная раскладка (waterfall): как формируется чистый доход по Яндекс */}
         <div className="bg-gray-50 rounded-xl p-4 border border-gray-200 space-y-2 text-sm">
           <div className="flex justify-between items-center">
-            <span className="text-gray-600">База ({pct(getSettings().yandexSharePct / 100)} от общего дохода)</span>
+            <span className="text-gray-600">База ({pct(effRates.yandexSharePct / 100)} от общего дохода)</span>
             <span className="text-gray-900 font-medium">{formatCurrency(yandex.base)}</span>
           </div>
           {yandex.tips > 0 && (
@@ -396,7 +405,7 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
             <label className="text-gray-600 text-sm mb-1 block">Собственная аренда (₽)</label>
             <input type="number" value={toInputValue(ownRentGross)} placeholder="0" onChange={handleNumberInput(setOwnRentGross)}
               className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <p className="text-emerald-600 text-xs mt-1">Водителю: {formatCurrency(ownRent.base)} ({pct(getSettings().ownRentSharePct / 100)})</p>
+            <p className="text-emerald-600 text-xs mt-1">Водителю: {formatCurrency(ownRent.base)} ({pct(effRates.ownRentSharePct / 100)})</p>
           </div>
           <div>
             <label className="text-gray-600 text-sm mb-1 block">ЗСД по аренде (−)</label>
@@ -415,7 +424,7 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
         {/* Раскладка по собственной аренде — по аналогии с Яндекс */}
         <div className="bg-gray-50 rounded-xl p-4 border border-gray-200 space-y-2 text-sm">
           <div className="flex justify-between items-center">
-            <span className="text-gray-600">Собственная аренда: база водителю ({pct(getSettings().ownRentSharePct / 100)})</span>
+            <span className="text-gray-600">Собственная аренда: база водителю ({pct(effRates.ownRentSharePct / 100)})</span>
             <span className="text-gray-900 font-medium">{formatCurrency(ownRent.base)}</span>
           </div>
           <div className="flex justify-between items-center pt-2 border-t border-gray-200">
@@ -541,6 +550,8 @@ function ReportForm({ report, userId, periodKind, onSave, onCancel }: ReportForm
 // ─── Детальный просмотр отчёта (руководитель/админ может «провалиться» в отчёт:
 // доход по машине (ГРНЗ), водителю, все секции расчёта и корректировки) ───
 function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport; driverName: string; onBack: () => void }) {
+  // Проценты водителя (индивидуальные настройки администратора либо глобальные) — для подписей
+  const effRates = effectiveDriverRates(report.user_id);
   const w = getWheelyBreakdown(report);
   const y = getYandexBreakdown(report);
   const o = getOwnRentBreakdown(report);
@@ -608,26 +619,26 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
           {w.airportParking > 0 && <Row label="− Парковка аэропорт" value={`−${formatCurrency(w.airportParking)}`} tone="red" />}
           {w.soberDriver > 0 && <Row label="− Трезвый водитель" value={`−${formatCurrency(w.soberDriver)}`} tone="red" />}
           <Row label="Чистый заработок (после вычетов)" value={formatCurrency(w.netGross)} />
-          <Row label={"Водителю (" + pct(getSettings().wheelySharePct / 100) + ")"} value={formatCurrency(w.driverShare)} tone="green" />
+          <Row label={"Водителю (" + pct(effRates.wheelySharePct / 100) + ")"} value={formatCurrency(w.driverShare)} tone="green" />
           {w.bonuses > 0 && <Row label="+ Бонусы" value={`+${formatCurrency(w.bonuses)}`} tone="green" />}
           <Row label="К выплате по Wheely" value={formatCurrency(w.base)} tone="orange" />
-          <p className="text-xs text-gray-400 pt-1">{pct(1 - getSettings().wheelySharePct / 100)} удерживает сервис Wheely автоматически — водителем не переводится{w.managerShare > 0 ? ` (${formatCurrency(w.managerShare)})` : ''}</p>
+          <p className="text-xs text-gray-400 pt-1">{pct(1 - effRates.wheelySharePct / 100)} удерживает сервис Wheely автоматически — водителем не переводится{w.managerShare > 0 ? ` (${formatCurrency(w.managerShare)})` : ''}</p>
         </div>
 
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1">
           <h3 className="text-gray-900 font-semibold mb-2">Доход по Яндекс</h3>
           <Row label="Общий заработок" value={formatCurrency(y.gross)} />
-          <Row label={"База (" + pct(getSettings().yandexSharePct / 100) + ")"} value={formatCurrency(y.base)} tone="green" />
+          <Row label={"База (" + pct(effRates.yandexSharePct / 100) + ")"} value={formatCurrency(y.base)} tone="green" />
           {y.tips > 0 && <Row label="− Чаевые" value={`−${formatCurrency(y.tips)}`} tone="red" />}
           {y.zsd > 0 && <Row label="− ЗСД" value={`−${formatCurrency(y.zsd)}`} tone="red" />}
           <Row label="Итого Яндекс (чистый)" value={formatCurrency(y.net)} tone="blue" />
-          <Row label={"Подлежит переводу (" + pct(1 - getSettings().yandexSharePct / 100) + ")"} value={formatCurrency(y.managerRepayment)} tone="orange" />
+          <Row label={"Подлежит переводу (" + pct(1 - effRates.yandexSharePct / 100) + ")"} value={formatCurrency(y.managerRepayment)} tone="orange" />
 
           <h3 className="text-gray-900 font-semibold pt-4 mb-2">Аренда</h3>
           <Row label="Собственная аренда (общий)" value={formatCurrency(o.gross)} />
-          <Row label={"Водителю (" + pct(getSettings().ownRentSharePct / 100) + ")"} value={formatCurrency(o.base)} tone="green" />
+          <Row label={"Водителю (" + pct(effRates.ownRentSharePct / 100) + ")"} value={formatCurrency(o.base)} tone="green" />
           {(report.zsd_own_rent ?? 0) > 0 && <Row label="− ЗСД по аренде" value={`−${formatCurrency(report.zsd_own_rent ?? 0)}`} tone="red" />}
-          <Row label={"Подлежит переводу (" + pct(1 - getSettings().ownRentSharePct / 100) + ")"} value={formatCurrency(o.managerRepayment)} tone="orange" />
+          <Row label={"Подлежит переводу (" + pct(1 - effRates.ownRentSharePct / 100) + ")"} value={formatCurrency(o.managerRepayment)} tone="orange" />
           <Row label="Почасовая аренда" value={`${report.hourly_rent_hours ?? 0} ч. × ${hourlyRentRate()} ₽ = ${formatCurrency((report.hourly_rent_hours ?? 0) * hourlyRentRate())}`} tone="green" />
         </div>
 
@@ -672,6 +683,8 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
   const [editingReport, setEditingReport] = useState<WeeklyReport | null>(null);
   const [expandedLogs, setExpandedLogs] = useState<string | null>(null);
   const [selectedDriver, setSelectedDriver] = useState<string>(user?.role === 'driver' ? user.id : 'all');
+  // Водитель, для которого создаётся отчёт (доступно руководителю/админу)
+  const [formDriverId, setFormDriverId] = useState<string>('');
   // Детальный просмотр отчёта (доступен руководителю и админу — «провалиться» в отчёт)
   const [viewingReport, setViewingReport] = useState<WeeklyReport | null>(null);
   const [error, setError] = useState('');
@@ -763,9 +776,22 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
             <AlertCircle className="w-4 h-4" /> {error}
           </div>
         )}
+        {!editingReport && (user?.role === 'admin' || user?.role === 'manager') && drivers.length > 0 && (
+          <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
+            <label className="text-gray-600 text-sm mb-1 block">Водитель</label>
+            <select value={formDriverId} onChange={e => setFormDriverId(e.target.value)}
+              className="px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400">
+              {drivers.map(d => <option key={d.id} value={d.id}>{d.username}</option>)}
+            </select>
+            <p className="text-gray-500 text-xs mt-2">
+              Расчёт использует проценты этого водителя (индивидуальные настройки администратора или общие).
+            </p>
+          </div>
+        )}
         <ReportForm
           report={editingReport || undefined}
-          userId={editingReport?.user_id || user!.id}
+          userId={editingReport?.user_id || (formDriverId || user!.id)}
+          driverId={editingReport?.user_id ?? (formDriverId || user?.id)}
           periodKind={periodKind}
           onSave={handleSave}
           onCancel={() => { setShowForm(false); setEditingReport(null); }}
@@ -806,7 +832,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
             </button>
           )}
           {user?.role === 'admin' && (
-            <button onClick={() => setShowForm(true)}
+            <button onClick={() => { setShowForm(true); setEditingReport(null); setFormDriverId(drivers[0]?.id ?? ''); }}
               className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded-lg transition-all">
               <Plus className="w-4 h-4" /> Создать отчёт
             </button>

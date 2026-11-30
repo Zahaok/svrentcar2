@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { Role } from '../types';
-import { api, PublicUser, TOKEN_KEY } from '../utils/api';
+import { api, PublicUser, TOKEN_KEY, DriverRatesDto } from '../utils/api';
+import { setDriverRates, bumpSettings } from '../utils/settings';
 
 // Аутентификация через бэкенд (Express + SQLite). Клиент НЕ получает password_hash —
 // только публичные поля и флаг must_change_password. Пароли в localStorage не хранятся.
@@ -18,7 +19,10 @@ interface AuthContextType {
   forgotPassword: (email: string) => Promise<AuthResult & { message?: string }>;
   // Админ-методы (бэкенд дополнительно проверяет роль):
   adminCreateUser: (username: string, email: string, role: Role, password?: string) => Promise<AuthResult & { temp_password?: string }>;
-  adminUpdateUser: (id: string, data: Partial<{ username: string; email: string; role: Role }>) => Promise<AuthResult>;
+  adminUpdateUser: (id: string, data: Partial<{ username: string; email: string; role: Role; rates?: DriverRatesDto | null }>) => Promise<AuthResult>;
+  // Индивидуальные проценты заработка водителей (см. utils/settings.ts):
+  // сохраняются на бэкенде и дублируются в localStorage для расчётных модулей.
+  adminSaveDriverRates: (id: string, rates: DriverRatesDto | null) => Promise<AuthResult>;
   adminDeleteUser: (id: string) => Promise<AuthResult>;
   adminResetUserPassword: (id: string) => Promise<AuthResult & { message?: string }>;
   refreshUsers: () => Promise<void>;
@@ -31,15 +35,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [usersList, setUsersList] = useState<PublicUser[]>([]);
   const [initializing, setInitializing] = useState(true);
 
+  // Проценты с бэкенда -> в хранилище индивидуальных ставок (расчёт читает именно его).
+  const syncRatesCache = useCallback((users: PublicUser[]) => {
+    for (const u of users) {
+      const r = u.rates ?? null;
+      const clean = r ? {
+        wheelySharePct: r.wheelySharePct ?? undefined,
+        yandexSharePct: r.yandexSharePct ?? undefined,
+        ownRentSharePct: r.ownRentSharePct ?? undefined,
+      } : null;
+      const hasOwn = !!clean && Object.values(clean).some((v) => v !== undefined);
+      setDriverRates(u.id, hasOwn ? clean : null);
+    }
+    bumpSettings();
+  }, []);
+
   const refreshUsers = useCallback(async () => {
     try {
       const { users } = await api.listUsers();
       setUsersList(users);
+      syncRatesCache(users);
     } catch {
       // Не-админ не имеет доступа к списку — это нормально, оставляем пустым
       setUsersList([]);
     }
-  }, []);
+  }, [syncRatesCache]);
 
   // Восстановление сессии по JWT при загрузке приложения
   useEffect(() => {
@@ -101,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const adminUpdateUser = async (id: string, data: Partial<{ username: string; email: string; role: Role }>) => {
+  const adminUpdateUser = async (id: string, data: Partial<{ username: string; email: string; role: Role; rates?: DriverRatesDto | null }>) => {
     try {
       await api.updateUser(id, data);
       await refreshUsers();
@@ -109,6 +129,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { success: true };
     } catch (e: any) {
       return { success: false, error: e.message || 'Ошибка обновления' };
+    }
+  };
+
+  // Сохранение индивидуальных процентов водителя. Бэкенд недоступен (статический
+  // деплой / оффлайн) — сохраняем локально, чтобы расчёт всё равно учитывал ставки.
+  const adminSaveDriverRates = async (id: string, rates: DriverRatesDto | null) => {
+    const local = rates ? {
+      wheelySharePct: rates.wheelySharePct ?? undefined,
+      yandexSharePct: rates.yandexSharePct ?? undefined,
+      ownRentSharePct: rates.ownRentSharePct ?? undefined,
+    } : null;
+    try {
+      await api.updateUser(id, { rates: rates ?? null });
+      await refreshUsers();
+      return { success: true };
+    } catch (e: any) {
+      setDriverRates(id, local);
+      bumpSettings();
+      if (!e || e.status === 0) return { success: true }; // сервер недоступен — работаем локально
+      return { success: false, error: e.message || 'Не удалось сохранить проценты' };
     }
   };
 
@@ -136,7 +176,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={{
       user, usersList, initializing,
       login, logout, changePassword, forgotPassword,
-      adminCreateUser, adminUpdateUser, adminDeleteUser, adminResetUserPassword, refreshUsers,
+      adminCreateUser, adminUpdateUser, adminDeleteUser, adminResetUserPassword, adminSaveDriverRates, refreshUsers,
     }}>
       {children}
     </AuthContext.Provider>

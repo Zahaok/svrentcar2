@@ -1,5 +1,10 @@
 // Глобальные настройки расчётов, редактируемые администратором.
 // Хранятся в localStorage; единая точка правды для всех модулей расчёта.
+//
+// Проценты заработка могут быть настроены ИНДИВИДУАЛЬНО для каждого водителя
+// (см. DriverRates / getUserRates ниже): администратор задаёт их на странице
+// «Пользователи». Если у водителя своих процентов нет (или они не загружены),
+// расчёт использует глобальные значения из этого модуля.
 
 export interface RateSettings {
   wheelySharePct: number;    // % заработка водителя с Wheely (по умолчанию 30)
@@ -63,13 +68,105 @@ export function resetSettings(): RateSettings {
   return saveSettings({ ...DEFAULT_SETTINGS });
 }
 
+// Уведомить подписчиков о пересчёте (например, после загрузки индивидуальных процентов водителей с бэкенда).
+export function bumpSettings(): void {
+  const cur = getSettings();
+  listeners.forEach((fn) => fn(cur));
+}
+
 export function subscribeSettings(fn: (s: RateSettings) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 
-// Удобные геттеры долей (в долях единицы) для модулей расчёта
-export const wheelyShare = () => getSettings().wheelySharePct / 100;
-export const yandexShare = () => getSettings().yandexSharePct / 100;
-export const ownRentShare = () => getSettings().ownRentSharePct / 100;
+// Удобные геттеры долей (в долях единицы) для модулей расчёта.
+// Необязательный userId — эффективная доля конкретного водителя (индивидуальная или глобальная).
+export const wheelyShare = (userId?: string | number | null) => effectiveDriverRates(userId).wheelySharePct / 100;
+export const yandexShare = (userId?: string | number | null) => effectiveDriverRates(userId).yandexSharePct / 100;
+export const ownRentShare = (userId?: string | number | null) => effectiveDriverRates(userId).ownRentSharePct / 100;
 export const hourlyRentRate = () => getSettings().hourlyRentRateRub;
+
+// ─── Индивидуальные проценты заработка водителей ────────────────────────────
+// Администратор может настроить процент водителя отдельно по каждому источнику
+// дохода (Wheely / Яндекс / личная аренда). Пустое (undefined) поле означает
+// «использовать глоbalную настройку» (те проценты, что заданы на странице настроек).
+export interface DriverRates {
+  wheelySharePct?: number;
+  yandexSharePct?: number;
+  ownRentSharePct?: number;
+}
+
+const RATES_KEY = 'svdrivers_driver_rates_v1';
+
+const clampPct = (v: unknown): number | undefined => {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return undefined;
+  return Math.min(99, Math.max(1, n));
+};
+
+export function sanitizeDriverRates(raw: Partial<DriverRates> | null | undefined): DriverRates {
+  const r = raw ?? {};
+  return {
+    wheelySharePct: clampPct(r.wheelySharePct),
+    yandexSharePct: clampPct(r.yandexSharePct),
+    ownRentSharePct: clampPct(r.ownRentSharePct),
+  };
+}
+
+let ratesCache: Record<string, DriverRates> | null = null;
+const rateListeners = new Set<(r: Record<string, DriverRates>) => void>();
+
+export function getAllDriverRates(): Record<string, DriverRates> {
+  if (ratesCache) return ratesCache;
+  try {
+    const raw = localStorage.getItem(RATES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    ratesCache = parsed && typeof parsed === 'object' ? parsed as Record<string, DriverRates> : {};
+  } catch {
+    ratesCache = {};
+  }
+  return ratesCache!;
+}
+
+export function getDriverRates(userId: string | number | null | undefined): DriverRates | undefined {
+  if (userId === null || userId === undefined || userId === '') return undefined;
+  return getAllDriverRates()[String(userId)];
+}
+
+export function setDriverRates(userId: string | number, rates: Partial<DriverRates> | null): DriverRates {
+  const key = String(userId);
+  const all = { ...getAllDriverRates() };
+  if (rates === null) {
+    delete all[key]; // индивидуальные проценты сняты — водитель считается по глобальным
+  } else {
+    const clean = sanitizeDriverRates({ ...all[key], ...rates });
+    if (clean.wheelySharePct === undefined && clean.yandexSharePct === undefined && clean.ownRentSharePct === undefined) {
+      delete all[key];
+    } else {
+      all[key] = clean;
+    }
+  }
+  ratesCache = all;
+  try {
+    localStorage.setItem(RATES_KEY, JSON.stringify(all));
+  } catch { /* ignore quota errors */ }
+  rateListeners.forEach((fn) => fn(all));
+  return all[key] ?? {};
+}
+
+// Эффективные проценты водителя: индивидуальные, иначе глобальные настройки.
+export function effectiveDriverRates(userId: string | number | null | undefined): Required<DriverRates> {
+  const g = getSettings();
+  const d = getDriverRates(userId) ?? {};
+  return {
+    wheelySharePct: d.wheelySharePct ?? g.wheelySharePct,
+    yandexSharePct: d.yandexSharePct ?? g.yandexSharePct,
+    ownRentSharePct: d.ownRentSharePct ?? g.ownRentSharePct,
+  };
+}
+
+export function subscribeDriverRates(fn: (r: Record<string, DriverRates>) => void): () => void {
+  rateListeners.add(fn);
+  return () => rateListeners.delete(fn);
+}

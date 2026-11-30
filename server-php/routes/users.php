@@ -26,6 +26,17 @@ function route_users(string $method, string $path): void
         json_out(200, ['users' => array_map('public_user', UsersRepo::all())]);
     }
 
+    // GET /api/driver-rates — карта user_id -> индивидуальные проценты водителя
+    // (null = расчёт по глобальным настройкам). Только для администратора.
+    if ($path === '/driver-rates' && $method === 'GET') {
+        $rates = [];
+        foreach (UsersRepo::all() as $u) {
+            if ($u['role'] !== 'driver') continue;
+            $rates[(int)$u['id']] = driver_rates_of($u);
+        }
+        json_out(200, ['rates' => $rates]);
+    }
+
     if ($path === '' && $method === 'POST') {
         $b = body();
         $username = trim((string)($b['username'] ?? ''));
@@ -67,6 +78,29 @@ function route_users(string $method, string $path): void
             $username = trim((string)($b['username'] ?? '')) ?: $target['username'];
             $role = in_array($b['role'] ?? '', ['driver', 'manager', 'admin'], true) ? $b['role'] : $target['role'];
             UsersRepo::updateProfile($targetId, $username, $email, $role);
+            // Индивидуальные проценты: обновляются только если поле передано явно.
+            if (array_key_exists('rates', $b)) {
+                if (!in_array($role, ['driver'], true)) bad('Индивидуальные проценты можно задавать только водителям');
+                try {
+                    UsersRepo::updateRates($targetId, normalize_driver_rates($b['rates']));
+                } catch (InvalidArgumentException $e) {
+                    bad($e->getMessage());
+                }
+            }
+            json_out(200, ['user' => public_user(UsersRepo::byId($targetId))]);
+        }
+
+        // POST /api/users/{id}/rates — сохранение индивидуальных процентов водителя (админ).
+        // Тело: { rates: { wheelySharePct?, yandexSharePct?, ownRentSharePct? } | null }.
+        // null / пустой объект — снять индивидуальные проценты (вернуться к глобальным).
+        if ($sub === '/rates' && $method === 'POST') {
+            $b = body();
+            if ($target['role'] !== 'driver') bad('Индивидуальные проценты можно задавать только водителям');
+            try {
+                UsersRepo::updateRates($targetId, normalize_driver_rates($b['rates'] ?? null));
+            } catch (InvalidArgumentException $e) {
+                bad($e->getMessage());
+            }
             json_out(200, ['user' => public_user(UsersRepo::byId($targetId))]);
         }
 
