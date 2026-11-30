@@ -1,0 +1,6 @@
+{
+    "to": "driver@svdrivers.ru",
+    "subject": "SVdrivers: сброс пароля",
+    "text": "Иванов И.И., для смены пароля откройте ссылку (действует 60 мин):\nhttp:\/\/localhost:8080\/#\/reset-password?token=2ad78a407b1b11c32eb2aeeb8c441171db071436a474ba4bf08d4cd1d7baf708\n\nЕсли запрос отправляли не вы — просто проигнорируйте письмо.",
+    "html": "<p>Здравствуйте, <b>Иванов И.И.<\/b>!<\/p><p>Для установки нового пароля откройте ссылку:<\/p><p><a href=\"http:\/\/localhost:8080\/#\/reset-password?token=2ad78a407b1b11c32eb2aeeb8c441171db071436a474ba4bf08d4cd1d7baf708\">http:\/\/localhost:8080\/#\/reset-password?token=2ad78a407b1b11c32eb2aeeb8c441171db071436a474ba4bf08d4cd1d7baf708<\/a><\/p><p style=\"color:#666\">Ссылка действует 60 минут и одноразовая. Если запрос отправляли не вы — игнорируйте письмо.<\/p>"
+}
