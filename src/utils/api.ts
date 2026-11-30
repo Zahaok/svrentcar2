@@ -59,6 +59,14 @@ const put = <T = unknown>(p: string, body: any) =>
   request<T>(p, { method: 'PUT', body: JSON.stringify({ ...(body ?? {}), path: p }) });
 const del = <T = unknown>(p: string) => request<T>(p, { method: 'DELETE' });
 
+// Индивидуальные проценты заработка водителя (настраивает администратор).
+// null/undefined поле = «использовать глобальную настройку расчётов».
+export interface DriverRatesDto {
+  wheelySharePct?: number | null;
+  yandexSharePct?: number | null;
+  ownRentSharePct?: number | null;
+}
+
 export interface PublicUser {
   id: string;
   username: string;
@@ -67,6 +75,7 @@ export interface PublicUser {
   must_change_password: boolean;
   created_at: string;
   last_login_at?: string | null;
+  rates?: DriverRatesDto | null;
 }
 
 export const api = {
@@ -94,8 +103,11 @@ export const api = {
   createUser: (username: string, email: string, role: string, password?: string) =>
     post<{ user: PublicUser; temp_password: string }>('/api/users', { username, email, role, password }),
 
-  updateUser: (id: string, data: { username?: string; email?: string; role?: string }) =>
+  updateUser: (id: string, data: { username?: string; email?: string; role?: string; rates?: DriverRatesDto | null }) =>
     put<{ user: PublicUser }>(`/api/users/${id}`, data),
+
+  // Индивидуальные проценты водителей (карта user_id -> rates), только для администратора.
+  listDriverRates: () => get<{ rates: Record<string, DriverRatesDto | null> }>('/api/driver-rates'),
 
   adminResetPassword: (id: string) =>
     post<{ ok: boolean; message: string }>(`/api/users/${id}/reset-password`, {}),

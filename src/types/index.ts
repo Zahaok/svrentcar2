@@ -9,6 +9,16 @@ export interface User {
   must_change_password?: boolean;
   created_at: string;
   last_login_at?: string | null;
+  // Индивидуальные проценты заработка водителя (задаёт администратор).
+  // undefined / null-поля = «использовать глобальные настройки расчётов».
+  rates?: DriverRates | null;
+}
+
+// Индивидуальные проценты водителя (см. utils/settings.ts)
+export interface DriverRates {
+  wheelySharePct?: number;   // % от чистого заработка Wheely
+  yandexSharePct?: number;   // % от общего дохода Яндекс
+  ownRentSharePct?: number;  // % от дохода по личной аренде
 }
 
 export interface WeeklyReport {
@@ -40,6 +50,9 @@ export interface WeeklyReport {
   fines: number;              // штрафы (- из суммы к выплате)
   zsdPayout: number;          // ЗСД (- из суммы к выплате, корректировки к выплатам)
   total_driver_payout: number;
+  // true — итог сохранён по актуальным процентам водителя (индивидуальным или глобальным);
+  // false/undefined — старые данные, при отображении пересчитываются из полей отчёта.
+  rates_applied?: boolean;
   comment?: string;           // комментарий к сумме к выплате (произвольный текст)
   created_at: string;
   updated_at: string;

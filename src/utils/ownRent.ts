@@ -19,10 +19,12 @@ export interface OwnRentBreakdown {
 
 export function getOwnRentBreakdown(
   report: Pick<WeeklyReport, 'own_rent_gross'> |
-    Partial<Pick<WeeklyReport, 'own_rent_gross'>>
+    Partial<Pick<WeeklyReport, 'own_rent_gross'>> & { user_id?: string | number },
+  userId?: string | number | null
 ): OwnRentBreakdown {
   const gross = num(report.own_rent_gross);
-  const share = ownRentShare();
+  // Доля водителя: индивидуальная (если назначена администратором), иначе глобальная настройка.
+  const share = ownRentShare(userId ?? report.user_id);
   const base = roundRubles(gross * share);
   const managerRepayment = roundRubles(gross * (1 - share));
   return { gross, base, managerRepayment };

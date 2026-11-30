@@ -26,12 +26,14 @@ export interface YandexBreakdown {
 
 export function getYandexBreakdown(
   report: Pick<WeeklyReport, 'yandex_gross' | 'yandex_tips' | 'zsd'> |
-    Partial<Pick<WeeklyReport, 'yandex_gross' | 'yandex_tips' | 'zsd'>>
+    Partial<Pick<WeeklyReport, 'yandex_gross' | 'yandex_tips' | 'zsd'>> & { user_id?: string | number },
+  userId?: string | number | null
 ): YandexBreakdown {
   const gross = num(report.yandex_gross);
   const tips = num(report.yandex_tips);
   const zsd = num(report.zsd);
-  const share = yandexShare();
+  // Доля водителя: индивидуальная (если назначена администратором), иначе глобальная настройка.
+  const share = yandexShare(userId ?? report.user_id);
   const base = roundRubles(gross * share);
   const net = roundRubles(base - tips - zsd);
   const managerRepayment = roundRubles(gross * (1 - share));

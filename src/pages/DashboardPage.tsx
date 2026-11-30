@@ -11,6 +11,9 @@ import { formatCurrency } from '../utils/calculations';
 import { getWheelyBreakdown } from '../utils/wheely';
 import { getYandexBreakdown } from '../utils/yandex';
 import { getOwnRentBreakdown } from '../utils/ownRent';
+import { calculateDriverPayout } from '../utils/calculations';
+import { toPayoutInput } from '../utils/wheely';
+import { subscribeSettings, subscribeDriverRates } from '../utils/settings';
 import { User } from '../types';
 
 export default function DashboardPage() {
@@ -18,13 +21,29 @@ export default function DashboardPage() {
   const { reports } = useData();
   const users = usersList;
 
+  // Пересчёт при изменении настроек/индивидуальных процентов водителей
+  const [, setRatesTick] = React.useState(0);
+  React.useEffect(() => {
+    const u1 = subscribeSettings(() => setRatesTick(t => t + 1));
+    const u2 = subscribeDriverRates(() => setRatesTick(t => t + 1));
+    return () => { u1(); u2(); };
+  }, []);
+
+  // Сумма к выплате с учётом актуальных процентов водителя.
+  // Для отчётов, созданных до появления индивидуальных ставок (total сохранён по глобальным
+  // процентам), пересчитываем payout из исходных данных отчёта.
+  const payoutOf = (r: any): number => {
+    if ((r as any).rates_applied === true) return r.total_driver_payout ?? 0;
+    return calculateDriverPayout(toPayoutInput(r));
+  };
+
   // Recompute stats when reports change (e.g., after login following report creation)
   const stats = useMemo(() => {
     const userReports = user?.role === 'driver'
       ? reports.filter(r => r.user_id === user.id)
       : reports;
 
-    const totalPayout = userReports.reduce((sum, r) => sum + r.total_driver_payout, 0);
+    const totalPayout = userReports.reduce((sum, r) => sum + payoutOf(r), 0);
     const avgPayout = userReports.length > 0 ? totalPayout / userReports.length : 0;
     // Wheely к выплате: (общий − вычеты) × 30% + бонусы
     const totalWheely = userReports.reduce((sum, r) => sum + getWheelyBreakdown(r).net, 0);
@@ -44,7 +63,7 @@ export default function DashboardPage() {
       .filter((u: User) => u.role === 'driver')
       .map((u: User) => {
         const driverReports = reports.filter(r => r.user_id === u.id);
-        const total = driverReports.reduce((sum, r) => sum + r.total_driver_payout, 0);
+        const total = driverReports.reduce((sum, r) => sum + payoutOf(r), 0);
         return { name: u.username, total, count: driverReports.length };
       })
       .sort((a: { total: number }, b: { total: number }) => b.total - a.total)

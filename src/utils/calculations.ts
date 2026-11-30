@@ -7,6 +7,7 @@ import { hourlyRentRate } from './settings';
 import { periodFromReport, formatPeriodLabel } from './period';
 
 export interface PayoutInput {
+  user_id?: string | number;      // водитель — для учёта его индивидуальных процентов
   wheelyGross: number;
   wheelyAgentFee: number;      // агентское вознаграждение (- из Wheely)
   wheelyAirportParking: number; // парковка аэропорт (- из Wheely)
@@ -32,6 +33,7 @@ export function calculateDriverPayout(p: PayoutInput): number {
   // Бонусы прибавляются к уже вычтенным 30% водителя и НЕ участвуют в распределении 30/70.
   const sober = p.soberDriver ?? 0;
   const wheelyNet = getWheelyBreakdown({
+    user_id: p.user_id,
     wheely_gross: p.wheelyGross,
     wheely_agent_fee: p.wheelyAgentFee,
     wheely_airport_parking: p.wheelyAirportParking,
@@ -41,11 +43,12 @@ export function calculateDriverPayout(p: PayoutInput): number {
 
   // Чистый заработок по Яндекс: база 35% − чаевые − ЗСД
   const yandex = getYandexBreakdown({
+    user_id: p.user_id,
     yandex_gross: p.yandexGross,
     yandex_tips: p.yandexTips,
     zsd: p.zsd,
   });
-  const ownRentEarnings = getOwnRentBreakdown({ own_rent_gross: p.ownRentGross }).base; // gross × доля водителя из настроек администратора
+  const ownRentEarnings = getOwnRentBreakdown({ user_id: p.user_id, own_rent_gross: p.ownRentGross }).base; // gross × доля водителя из настроек администратора
   const hourlyRentEarnings = p.hourlyRentHours * hourlyRentRate();
 
   // Корректировки к выплатам:

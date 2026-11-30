@@ -40,7 +40,8 @@ export interface WheelyBreakdown {
 
 export function getWheelyBreakdown(
   report: Partial<Pick<WeeklyReport,
-    'wheely_gross' | 'wheely_agent_fee' | 'wheely_airport_parking' | 'sober_driver' | 'bonuses'>>
+    'wheely_gross' | 'wheely_agent_fee' | 'wheely_airport_parking' | 'sober_driver' | 'bonuses'>> & { user_id?: string | number },
+  userId?: string | number | null
 ): WheelyBreakdown {
   const gross = num(report.wheely_gross);
   const agentFee = num(report.wheely_agent_fee);
@@ -49,7 +50,8 @@ export function getWheelyBreakdown(
   const bonuses = num(report.bonuses);
   // Чистый заработок после вычетов — БЕЗ бонусов (бонусы не участвуют в распределении 30/70).
   const netGross = roundRubles(gross - agentFee - airportParking - soberDriver);
-  const share = wheelyShare();
+  // Доля водителя: индивидуальная (если назначена администратором), иначе глобальная настройка.
+  const share = wheelyShare(userId ?? report.user_id);
   const driverShare = roundRubles(netGross * share);                 // доля водителя от чистого заработка
   const base = roundRubles(driverShare + bonuses);                   // к выплате: доля водителя + бонусы
   // Справка: остаток удерживает сервис Wheely и автоматически переводит работодателю.
@@ -90,6 +92,7 @@ export function migrateReport(r: any): WeeklyReport {
 // к входу расчёта выплаты. Единая точка для миграции и демо-генератора.
 export function toPayoutInput(r: Partial<WeeklyReport>): PayoutInput {
   return {
+    user_id: r.user_id,
     wheelyGross: num(r.wheely_gross),
     wheelyAgentFee: num(r.wheely_agent_fee),
     wheelyAirportParking: num(r.wheely_airport_parking),
