@@ -69,32 +69,45 @@ export default function UsersPage() {
     setError(''); setInfo('');
   };
 
-  const ratesPayload = (): Record<RateKey, number | null> | null => {
+  const ratesPayload = (): { values: Record<RateKey, number | null> | null; error?: string } => {
     const out: Record<RateKey, number | null> = { wheelySharePct: null, yandexSharePct: null, ownRentSharePct: null };
     let any = false;
     for (const f of RATE_FIELDS) {
       const raw = rates[f.key].trim().replace(',', '.');
       if (raw === '') continue;
       const n = Number(raw);
-      if (!Number.isFinite(n)) { setError(`Процент «${f.title}» должен быть числом`); return null; }
-      if (n < 1 || n > 99) { setError(`Процент «${f.title}» должен быть от 1 до 99`); return null; }
+      if (!Number.isFinite(n)) return { values: null, error: `Процент «${f.title}» должен быть числом` };
+      if (n < 1 || n > 99) return { values: null, error: `Процент «${f.title}» должен быть от 1 до 99` };
       out[f.key] = n; any = true;
     }
-    return any ? out : null; // null — снять индивидуальные проценты (вернуться к глобальным)
+    // null — снять индивидуальные проценты (вернуться к глобальным)
+    return { values: any ? out : null };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(''); setInfo('');
-    const payload = role === 'driver' ? ratesPayload() : null;
-    if (payload === null && role === 'driver' && error) return;
+    let payload: Record<RateKey, number | null> | null = null;
+    if (role === 'driver') {
+      const rp = ratesPayload();
+      if (rp.error) { setError(rp.error); return; }
+      payload = rp.values;
+    }
 
     let res;
     if (editingUser) {
       res = await adminUpdateUser(editingUser.id, { username, email, role });
-      if (res.success && editingUser.role === 'driver' || res.success && role === 'driver') {
+      if (!res.success) { setError(res.error || 'Ошибка'); return; }
+      // Проценты сохраняем, если водитель (по новой или старой роли):
+      // - новая роль driver — записываем payload (null = сброс к глобальным);
+      // - была driver, стала не driver — бэкенд запрещает rates не-водителям,
+      //   но старые значения нужно снять, иначе они останутся в БД и локальном кэше.
+      if (role === 'driver') {
         const rr = await adminSaveDriverRates(editingUser.id, payload);
         if (!rr.success) { setError(rr.error || 'Не удалось сохранить проценты'); return; }
+      } else if (editingUser.role === 'driver') {
+        const rr = await adminSaveDriverRates(editingUser.id, null);
+        if (!rr.success) { setError(rr.error || 'Не удалось снять индивидуальные проценты'); return; }
       }
     } else {
       res = await adminCreateUser(username, email, role, password);
@@ -202,7 +215,7 @@ export default function UsersPage() {
               </div>
               <p className="text-xs text-gray-600 -mt-1">
                 Пустое поле = используется глобальная настройка из «Настроек расчётов»
-                (сейчас: Wheely {DEFAULT_SETTINGS.wheelySharePct}% → задаётся админом, Яндекс, аренда).
+                (сейчас: Wheely {DEFAULT_SETTINGS.wheelySharePct}% · Яндекс {DEFAULT_SETTINGS.yandexSharePct}% · аренда {DEFAULT_SETTINGS.ownRentSharePct}%).
                 Все суммы в отчётах этого водителя будут считаться по указанным здесь процентам.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

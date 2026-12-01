@@ -132,8 +132,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Сохранение индивидуальных процентов водителя. Бэкенд недоступен (статический
-  // деплой / оффлайн) — сохраняем локально, чтобы расчёт всё равно учитывал ставки.
+  // Сохранение индивидуальных процентов водителя (PUT /api/users/{id} с полем rates —
+  // см. server-php/routes/users.php; отдельный POST /users/{id}/rates на бэкенде также
+  // поддерживается, но PUT позволяет за один запрос обновить и профиль).
+  // Бэкенд недоступен (статический деплой / оффлайн) — сохраняем локально, чтобы
+  // расчёт всё равно учитывал ставки.
   const adminSaveDriverRates = async (id: string, rates: DriverRatesDto | null) => {
     const local = rates ? {
       wheelySharePct: rates.wheelySharePct ?? undefined,
