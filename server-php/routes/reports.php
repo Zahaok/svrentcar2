@@ -123,9 +123,14 @@ function route_reports(string $method, string $path): void
         json_out(200, ['reports' => Db::all($sql, $params)]);
     }
 
-    // POST /api/reports — создание (водитель — только свой; менеджер/админ — любой userId)
+    // POST /api/reports — создание (водитель — только свой; менеджер/админ — любой userId).
+    // Недельные отчёты создаются только автоматически из дневных (агрегация на клиенте),
+    // ручное создание недельного отчёта запрещено.
     if ($path === '' && $method === 'POST') {
         $b = body();
+        if (($b['period'] ?? 'weekly') !== 'daily') {
+            bad('Еженедельные отчёты формируются автоматически суммированием ежедневных — ручное создание недоступно');
+        }
         $targetUserId = isset($b['userId']) ? (int)$b['userId'] : (int)$user['id'];
         if ($targetUserId !== (int)$user['id'] && $user['role'] === 'driver') {
             forbidden('Водитель может создавать только свои отчёты');
@@ -168,8 +173,12 @@ function route_reports(string $method, string $path): void
             json_out(200, ['report' => $report]);
         }
 
-        // PUT /api/reports/{id} — редактирование
+        // PUT /api/reports/{id} — редактирование.
+        // Недельные отчёты — только чтение (формируются из дневных), изменение запрещено.
         if ($sub === '' && $method === 'PUT') {
+            if (($report['period'] ?? 'weekly') !== 'daily') {
+                bad('Еженедельные отчёты доступны только для чтения: измените дневные отчёты нужной недели');
+            }
             $b = body();
             $isOwner = (int)$report['user_id'] === (int)$user['id'];
             if ($user['role'] === 'driver' && !$isOwner) forbidden('Чужие отчёты недоступны');
@@ -236,8 +245,12 @@ function route_reports(string $method, string $path): void
             json_out(200, ['report' => Db::one('SELECT * FROM weekly_reports WHERE id = ?', [$reportId])]);
         }
 
-        // DELETE /api/reports/{id} — водитель: свой; админ: любой (менеджер — нет, см. матрицу прав)
+        // DELETE /api/reports/{id} — водитель: свой; админ: любой (менеджер — нет, см. матрицу прав).
+        // Недельные отчёты — только чтение (агрегат из дневных): удаление запрещено.
         if ($sub === '' && $method === 'DELETE') {
+            if (($report['period'] ?? 'weekly') !== 'daily') {
+                bad('Еженедельные отчёты доступны только для чтения и формируются из дневных');
+            }
             $isOwner = (int)$report['user_id'] === (int)$user['id'];
             if ($user['role'] === 'admin' || ($user['role'] === 'driver' && $isOwner)) {
                 Db::run('DELETE FROM weekly_reports WHERE id = ?', [$reportId]);

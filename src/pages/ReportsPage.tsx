@@ -3,12 +3,13 @@ import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { WeeklyReport } from '../types';
 import { calculateDriverPayout, getWeekNumber, formatDate, formatCurrency, formatDateTime, exportToExcel, effectiveZsdPayout } from '../utils/calculations';
-import { PeriodKind, periodOf, makePeriod, periodFromReport, formatPeriodLabel, daysInMonth, comparePeriodsDesc, samePeriod } from '../utils/period';
+import { PeriodKind, periodOf, makePeriod, periodFromReport, formatPeriodLabel, formatPeriodShort, daysInMonth, comparePeriodsDesc, samePeriod } from '../utils/period';
 import { getWheelyBreakdown } from '../utils/wheely';
 import { getYandexBreakdown } from '../utils/yandex';
 import { getOwnRentBreakdown } from '../utils/ownRent';
-import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift } from 'lucide-react';
+import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift, Lock, Calculator } from 'lucide-react';
 import { hourlyRentRate, effectiveDriverRates } from '../utils/settings';
+import { buildWeeklyAggregates, aggregateWeek, weekOfDaily } from '../utils/weeklyAggregate';
 // Актуальные проценты (глобальные настройки администратора либо индивидуальные
 // проценты водителя) для подписей в UI
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -22,11 +23,13 @@ interface ReportFormProps {
   userId: string;         // автор отчёта (user_id сохраняемого отчёта)
   driverId?: string | number | null; // водитель, чьи проценты применяются к расчёту
   periodKind: PeriodKind;
+  readOnly?: boolean;     // недельные отчёты — только чтение (формируются из дневных)
+  allReports?: WeeklyReport[]; // все отчёты (для агрегации дневных в недельный read-only)
   onSave: (data: any) => void;
   onCancel: () => void;
 }
 
-function ReportForm({ report, userId, driverId, periodKind, onSave, onCancel }: ReportFormProps) {
+function ReportForm({ report, userId, driverId, periodKind, readOnly = false, allReports = [], onSave, onCancel }: ReportFormProps) {
   // Процентами управляет администратор: глобальные настройки либо индивидуальные проценты водителя.
   const effRates = effectiveDriverRates(driverId ?? userId);
   const currentYear = new Date().getFullYear();
@@ -127,6 +130,19 @@ function ReportForm({ report, userId, driverId, periodKind, onSave, onCancel }: 
   const payoutBeforeAdjustments = totalPayout - effectiveCompensations - safe(adjustmentBonuses) + safe(fines) + effZsdPayout;
 
   const periodLabel = formatPeriodLabel(makePeriod(periodKind, year, periodKind === 'daily' ? month : weekNumber, day));
+
+  // ─── Режим «только чтение» для недельных отчётов: данные суммируются из дневных ───
+  if (readOnly) {
+    const owner = report?.user_id ?? userId;
+    const sourceDays = allReports.filter(r => {
+      if (periodOf(r) !== 'daily') return false;
+      if (r.user_id !== owner) return false;
+      const wk = weekOfDaily(r);
+      return wk !== null && wk.year === year && wk.week === weekNumber;
+    }).sort((a, b) => (a.month! - b.month!) || (a.day! - b.day!));
+    const agg = aggregateWeek(owner, year, weekNumber, sourceDays);
+    return <WeeklyReadOnlyView report={agg} dailyReports={sourceDays} onCancel={onCancel} />;
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -675,6 +691,166 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
   );
 }
 
+// ─── Недельный отчёт в режиме «только чтение» (агрегат из дневных) ───
+// Еженедельные отчёты больше не заполняются вручную: все поля показаны суммами
+// дневных отчётов водителя за дни недели пн–вс. Исправления вносятся правкой
+// дневных отчётов — недельный пересчитается автоматически.
+function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
+  report: WeeklyReport;
+  dailyReports: WeeklyReport[];
+  onCancel: () => void;
+}) {
+  const periodLabel = formatPeriodLabel(periodFromReport(report));
+  const w = getWheelyBreakdown(report);
+  const y = getYandexBreakdown(report);
+  const o = getOwnRentBreakdown(report);
+  const totalTransfer = y.managerRepayment + o.managerRepayment;
+
+  const Row = ({ label, value, tone = 'gray' }: { label: string; value: string; tone?: 'gray' | 'green' | 'red' | 'orange' | 'blue' }) => {
+    const tones: Record<string, string> = {
+      gray: 'text-gray-900', green: 'text-emerald-600', red: 'text-red-600', orange: 'text-orange-600', blue: 'text-blue-600'
+    };
+    return (
+      <div className="flex justify-between items-center py-1">
+        <span className="text-gray-600 text-sm">{label}</span>
+        <span className={`text-sm font-medium ${tones[tone]}`}>{value}</span>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Баннер read-only */}
+      <div className="flex items-start gap-3 bg-sky-50 border border-sky-200 rounded-xl p-4">
+        <Lock className="w-5 h-5 mt-0.5 shrink-0 text-sky-600" />
+        <div className="text-sm text-sky-900">
+          <p className="font-semibold">Еженедельный отчёт — только чтение</p>
+          <p className="text-sky-800 mt-0.5">
+            Отчёт сформирован автоматически суммированием <b>{dailyReports.length}</b> ежедневных отчётов
+            за период <b>{periodLabel}</b>. Чтобы изменить данные — отредактируйте соответствующие
+            ежедневные отчёты: недельный пересчитается сам.
+          </p>
+        </div>
+      </div>
+
+      {/* Дневные отчёты — источник данных */}
+      <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5">
+        <h3 className="text-gray-900 font-semibold mb-3 flex items-center gap-2">
+          <Calculator className="w-4 h-4 text-sky-500" /> Ежедневные отчёты недели
+        </h3>
+        {dailyReports.length === 0 ? (
+          <p className="text-gray-500 text-sm">Нет дневных отчётов за эту неделю — заполните их на странице «Ежедневные отчёты».</p>
+        ) : (
+          <div className="overflow-x-auto -mx-2">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="text-left text-gray-500 text-xs border-b border-gray-200">
+                  <th className="px-2 py-2 font-medium">Дата</th>
+                  <th className="px-2 py-2 font-medium text-right">Wheely</th>
+                  <th className="px-2 py-2 font-medium text-right">Яндекс</th>
+                  <th className="px-2 py-2 font-medium text-right">Аренда</th>
+                  <th className="px-2 py-2 font-medium text-right">Штрафы</th>
+                  <th className="px-2 py-2 font-medium text-right">К выплате</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dailyReports.map(d => (
+                  <tr key={d.id} className="border-b border-gray-100 last:border-0">
+                    <td className="px-2 py-2 text-gray-900 whitespace-nowrap">{formatPeriodShort(periodFromReport(d))}</td>
+                    <td className="px-2 py-2 text-right text-gray-700">{formatCurrency(d.wheely_gross)}</td>
+                    <td className="px-2 py-2 text-right text-gray-700">{formatCurrency(d.yandex_gross)}</td>
+                    <td className="px-2 py-2 text-right text-gray-700">{formatCurrency(d.own_rent_gross)}</td>
+                    <td className="px-2 py-2 text-right text-red-600">{(d.fines ?? 0) > 0 ? `−${formatCurrency(d.fines)}` : '—'}</td>
+                    <td className="px-2 py-2 text-right font-medium text-amber-600">{formatCurrency(d.total_driver_payout)}</td>
+                  </tr>
+                ))}
+                <tr className="bg-gray-50 font-semibold">
+                  <td className="px-2 py-2 text-gray-900">Итого за неделю</td>
+                  <td className="px-2 py-2 text-right">{formatCurrency(report.wheely_gross)}</td>
+                  <td className="px-2 py-2 text-right">{formatCurrency(report.yandex_gross)}</td>
+                  <td className="px-2 py-2 text-right">{formatCurrency(report.own_rent_gross)}</td>
+                  <td className="px-2 py-2 text-right text-red-600">{(report.fines ?? 0) > 0 ? `−${formatCurrency(report.fines)}` : '—'}</td>
+                  <td className="px-2 py-2 text-right text-amber-600">{formatCurrency(report.total_driver_payout)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Сводка недели (как в детальном просмотре, но без редактирования) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
+          <p className="text-gray-600 text-xs">Доход водителя (к выплате)</p>
+          <p className="text-amber-600 font-bold text-lg mt-1">{formatCurrency(report.total_driver_payout)}</p>
+        </div>
+        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
+          <p className="text-gray-600 text-xs">Доход по машине (общий оборот)</p>
+          <p className="text-gray-900 font-bold text-lg mt-1">{formatCurrency(Math.round(report.wheely_gross + report.yandex_gross + report.own_rent_gross + report.hourly_rent_hours * hourlyRentRate(report.user_id)))}</p>
+        </div>
+        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
+          <p className="text-gray-600 text-xs">Подлежит переводу</p>
+          <p className="text-orange-600 font-bold text-lg mt-1">{formatCurrency(totalTransfer)}</p>
+        </div>
+        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
+          <p className="text-gray-600 text-xs">Пробег / ГРНЗ</p>
+          <p className="text-gray-900 font-bold text-lg mt-1">{(report.mileage ?? 0) > 0 ? `${new Intl.NumberFormat('ru-RU').format(report.mileage ?? 0)} км` : '—'}</p>
+          <p className="text-gray-500 text-xs">{(report.grnz ?? '') !== '' ? report.grnz : 'ГРНЗ не указан'}</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1">
+          <h3 className="text-gray-900 font-semibold mb-2">Доход по Wheely</h3>
+          <Row label="Общий заработок" value={formatCurrency(w.gross)} />
+          {w.agentFee > 0 && <Row label="− Агентское вознаграждение" value={`−${formatCurrency(w.agentFee)}`} tone="red" />}
+          {w.airportParking > 0 && <Row label="− Парковка аэропорт" value={`−${formatCurrency(w.airportParking)}`} tone="red" />}
+          {w.soberDriver > 0 && <Row label="− Трезвый водитель" value={`−${formatCurrency(w.soberDriver)}`} tone="red" />}
+          {w.bonuses > 0 && <Row label="+ Бонусы Wheely" value={`+${formatCurrency(w.bonuses)}`} tone="green" />}
+          <Row label="Водителю (доля)" value={formatCurrency(w.driverShare)} tone="green" />
+        </div>
+        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1">
+          <h3 className="text-gray-900 font-semibold mb-2">Доход по Яндекс</h3>
+          <Row label="Общий заработок" value={formatCurrency(y.gross)} />
+          <Row label={`Доля водителя (${pct(effectiveDriverRates(report.user_id).yandexSharePct / 100)})`} value={formatCurrency(y.base)} tone="green" />
+          {y.tips > 0 && <Row label="− Чаевые (переданы наличными)" value={`−${formatCurrency(y.tips)}`} tone="red" />}
+          {y.zsd > 0 && <Row label="− ЗСД" value={`−${formatCurrency(y.zsd)}`} tone="red" />}
+          <Row label="Чистый доход по Яндекс" value={formatCurrency(y.net)} tone="blue" />
+        </div>
+        <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1">
+          <h3 className="text-gray-900 font-semibold mb-2">Аренда и корректировки</h3>
+          <Row label="Собственная аренда (база водителю)" value={formatCurrency(o.base)} tone="green" />
+          {(report.hourly_rent_hours ?? 0) > 0 && <Row label="Почасовая аренда" value={`${report.hourly_rent_hours} ч.`} />}
+          {report.compensations > 0 && <Row label="+ Компенсации" value={`+${formatCurrency(report.compensations)}`} tone="green" />}
+          {(report.adjustmentBonuses ?? 0) > 0 && <Row label="+ Бонусы" value={`+${formatCurrency(report.adjustmentBonuses ?? 0)}`} tone="green" />}
+          {(report.fines ?? 0) > 0 && <Row label="− Штрафы" value={`−${formatCurrency(report.fines)}`} tone="red" />}
+          {(report.zsdPayout ?? 0) > 0 && <Row label="− ЗСД из выплаты" value={`−${formatCurrency(report.zsdPayout)}`} tone="red" />}
+        </div>
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 space-y-2">
+          <div className="flex justify-between items-center">
+            <span className="text-amber-700 font-medium flex items-center gap-2"><Wallet className="w-4 h-4" />Итого к выплате:</span>
+            <span className="text-2xl font-bold text-gray-900">{formatCurrency(report.total_driver_payout)}</span>
+          </div>
+          <div className="flex justify-between items-center pt-2 border-t border-amber-200">
+            <span className="text-orange-700 font-medium flex items-center gap-2"><Send className="w-4 h-4" />Подлежит переводу:</span>
+            <span className="text-xl font-bold text-orange-700">{formatCurrency(totalTransfer)}</span>
+          </div>
+          {(report.comment ?? '').trim() !== '' && (
+            <div className="pt-2 border-t border-amber-200 text-sm text-slate-700 flex items-start gap-2">
+              <StickyNote className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" />
+              <span className="break-words whitespace-pre-wrap">{report.comment}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <button onClick={onCancel} className="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-900 rounded-xl transition-all">
+        Назад к списку отчётов
+      </button>
+    </div>
+  );
+}
+
 export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: PeriodKind }) {
   const isDaily = periodKind === 'daily';
   const { user, usersList } = useAuth();
@@ -693,7 +869,16 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
   const drivers = allUsers.filter(u => u.role === 'driver');
 
   const filteredReports = useMemo(() => {
-    // Разделяем недельные и дневные отчёты (записи без period считаются недельными)
+    // ─── Недельные отчёты: режим «только чтение», формируются суммированием дневных ───
+    if (periodKind === 'weekly') {
+      let aggs = buildWeeklyAggregates(reports).map(a => a.report);
+      if (user?.role === 'driver') {
+        aggs = aggs.filter(r => r.user_id === user.id);
+      } else if (selectedDriver !== 'all') {
+        aggs = aggs.filter(r => r.user_id === selectedDriver);
+      }
+      return [...aggs].sort(comparePeriodsDesc);
+    }
     let filtered = reports.filter(r => periodOf(r) === periodKind);
     if (user?.role === 'driver') {
       // Drivers must never see other drivers' reports, even if the filter is changed
@@ -706,6 +891,11 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
 
   const handleSave = (data: any) => {
     setError('');
+    // Недельные отчёты только для чтения — создаются/меняются автоматически из дневных
+    if (!isDaily) {
+      setError('Еженедельные отчёты формируются автоматически из ежедневных и доступны только для чтения. Измените дневные отчёты нужной недели.');
+      return;
+    }
     if (editingReport) {
       // Only manager/admin can reach the edit UI; enforce it here too
       if (user?.role === 'driver') {
@@ -766,6 +956,27 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
   }
 
   if (showForm || editingReport) {
+    // Недельные отчёты — только чтение: форма не открывается, показывается агрегат из дневных
+    if (!isDaily) {
+      const owner = editingReport?.user_id ?? (formDriverId || user!.id);
+      const wkYear = editingReport?.year ?? new Date().getFullYear();
+      const wkNum = editingReport?.week_number ?? getWeekNumber(new Date());
+      const sourceDays = reports.filter(r => {
+        if (periodOf(r) !== 'daily' || r.user_id !== owner) return false;
+        const wk = weekOfDaily(r);
+        return wk !== null && wk.year === wkYear && wk.week === wkNum;
+      }).sort((a, b) => (a.month! - b.month!) || (a.day! - b.day!));
+      return (
+        <div className="space-y-6">
+          <h1 className="text-2xl font-bold text-gray-900">Недельный отчёт — только чтение</h1>
+          <WeeklyReadOnlyView
+            report={aggregateWeek(owner, wkYear, wkNum, sourceDays)}
+            dailyReports={sourceDays}
+            onCancel={() => { setShowForm(false); setEditingReport(null); }}
+          />
+        </div>
+      );
+    }
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-gray-900">
@@ -805,7 +1016,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{isDaily ? 'Ежедневные отчёты' : 'Недельные отчёты'}</h1>
-          <p className="text-gray-600 mt-1 text-sm">{isDaily ? 'Отчёт за один календарный день (логика расчёта как у недельных)' : 'Даты соответствуют периодам пн–вс'}</p>
+          <p className="text-gray-600 mt-1 text-sm">{isDaily ? 'Отчёт за один календарный день — единственный источник данных для недельных отчётов' : 'Только чтение: каждый недельный отчёт автоматически суммирует дневные отчёты за период пн–вс'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {(user?.role === 'manager' || user?.role === 'admin') && (
@@ -825,13 +1036,14 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
               </select>
             </>
           )}
-          {user?.role === 'driver' && (
+          {/* Создание недельного отчёта запрещено — он формируется из дневных автоматически */}
+          {isDaily && user?.role === 'driver' && (
             <button onClick={() => setShowForm(true)}
               className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded-lg transition-all">
               <Plus className="w-4 h-4" /> Новый отчёт
             </button>
           )}
-          {user?.role === 'admin' && (
+          {isDaily && user?.role === 'admin' && (
             <button onClick={() => { setShowForm(true); setEditingReport(null); setFormDriverId(drivers[0]?.id ?? ''); }}
               className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded-lg transition-all">
               <Plus className="w-4 h-4" /> Создать отчёт
@@ -842,7 +1054,17 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
 
       {filteredReports.length === 0 ? (
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-12 text-center">
-          <p className="text-gray-600">Отчётов не найдено</p>
+          {isDaily ? (
+            <p className="text-gray-600">Отчётов не найдено</p>
+          ) : (
+            <>
+              <p className="text-gray-600 font-medium">Недельные отчёты появятся автоматически из ежедневных</p>
+              <p className="text-gray-500 text-sm mt-2">
+                Еженедельный отчёт формируется суммированием дневных отчётов водителя за неделю (пн–вс)
+                и доступен только для чтения. Создайте дневной отчёт на странице «Ежедневные отчёты».
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
@@ -856,13 +1078,18 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                 <div className="p-5">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <button type="button" onClick={() => setViewingReport(report)} className="text-gray-900 font-semibold hover:text-amber-600 underline-offset-2 hover:underline transition-colors" title="Открыть отчёт детально">
                           {formatPeriodLabel(periodFromReport(report))}
                         </button>
                         {user?.role !== 'driver' && driver && (
                           <span className="text-xs px-2 py-0.5 bg-gray-100 rounded-full text-gray-600">
                             {driver.username}
+                          </span>
+                        )}
+                        {!isDaily && (
+                          <span className="text-xs px-2 py-0.5 bg-sky-50 border border-sky-200 rounded-full text-sky-700 flex items-center gap-1" title="Сформирован суммированием дневных отчётов, редактирование недоступно">
+                            <Lock className="w-3 h-3" /> Только чтение · из {(report as any).daysCount ?? 0} дн.
                           </span>
                         )}
                       </div>
@@ -874,13 +1101,14 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                           <Eye className="w-4 h-4" /> Подробнее
                         </button>
                       )}
-                      {(user?.role === 'manager' || user?.role === 'admin') && (
+                      {/* Недельные отчёты — только чтение: редактирование и удаление недоступны */}
+                      {isDaily && (user?.role === 'manager' || user?.role === 'admin') && (
                         <button onClick={() => setEditingReport(report)}
                           className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Редактировать">
                           <PencilLine className="w-4 h-4" />
                         </button>
                       )}
-                      {user?.role === 'admin' && (
+                      {isDaily && user?.role === 'admin' && (
                         <button onClick={() => handleDelete(report.id)}
                           className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-all" title="Удалить">
                           <Trash2 className="w-4 h-4" />
