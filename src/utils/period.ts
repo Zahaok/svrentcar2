@@ -56,6 +56,15 @@ export function formatPeriodShort(p: Period): string {
   return `${formatDate(start)} — ${formatDate(end)}`;
 }
 
+// Пересекается ли период отчёта с произвольным диапазоном дат [from, to] (включительно).
+// Используется фильтром периода на дашборде: недельный отчёт попадает в диапазон, если его
+// дни (пн–вс) хоть одним днём пересекаются с выбранным интервалом; дневной — если день внутри.
+export function reportOverlapsRange(r: WeeklyReport, from: Date, to: Date): boolean {
+  const { start, end } = getPeriodRange(periodFromReport(r));
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return day(start) <= day(to) && day(end) >= day(from);
+}
+
 // Сортировка «самые свежие периоды первыми» (работает для смешанных списков)
 export function comparePeriodsDesc(a: WeeklyReport, b: WeeklyReport): number {
   const pa = getPeriodRange(periodFromReport(a));
