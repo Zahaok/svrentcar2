@@ -21,7 +21,7 @@ const FIELDS: FieldDef[] = [
   { key: 'wheelySharePct', title: 'Доля водителя по Wheely', hint: 'Процент от чистого заработка Wheely, который получает водитель. Остаток удерживает сервис и автоматически переводит работодателю.', suffix: '%', min: 1, max: 99, step: 0.5, defaults: DEFAULT_SETTINGS.wheelySharePct },
   { key: 'yandexSharePct', title: 'Доля водителя по Яндекс', hint: 'Процент от общего дохода Яндекс («база» водителя). Остаток подлежит переводу руководителю.', suffix: '%', min: 1, max: 99, step: 0.5, defaults: DEFAULT_SETTINGS.yandexSharePct },
   { key: 'ownRentSharePct', title: 'Доля водителя по личной аренде', hint: 'Процент от общего дохода по собственной аренде. Остаток подлежит переводу руководителю.', suffix: '%', min: 1, max: 99, step: 0.5, defaults: DEFAULT_SETTINGS.ownRentSharePct },
-  { key: 'hourlyRentRateRub', title: 'Стоимость часа почасовой аренды', hint: 'Сумма в рублях за один час почасовой аренды (по умолчанию 500 ₽). Можно увеличить, например, до 600 ₽.', suffix: '₽', min: 0, max: 1_000_000, step: 50, defaults: DEFAULT_SETTINGS.hourlyRentRateRub },
+  { key: 'hourlyRentRateRub', title: 'Стоимость часа почасовой аренды', hint: 'Сумма в рублях за один час почасовой аренды (по умолчанию 500 ₽). Можно увеличить, например, до 600 ₽. Для отдельного водителя ставку можно переопределить индивидуально на странице «Пользователи» (блок «Проценты заработка»).', suffix: '₽', min: 0, max: 1_000_000, step: 50, defaults: DEFAULT_SETTINGS.hourlyRentRateRub },
 ];
 
 export default function SettingsPage() {

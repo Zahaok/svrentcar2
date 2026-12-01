@@ -107,7 +107,7 @@ icacls C:\inetpub\svdrivers-web\server-php\data /grant IIS_IUSRS:(OI)(CI)M /T
 
 ## 4. Миграция базы данных (ключевой шаг)
 
-В новой версии к таблице `users` добавлены три колонки. **`migrate.php` их НЕ добавит** на существующей базе (`CREATE TABLE IF NOT EXISTS` не меняет готовую таблицу) — нужно выполнить ALTER один раз вручную.
+В новой версии к таблице `users` добавлены четыре колонки. **`migrate.php` их НЕ добавит** на существующей базе (`CREATE TABLE IF NOT EXISTS` не меняет готовую таблицу) — нужно выполнить ALTER один раз вручную.
 
 Откройте `cmd` и выполните (`mysql -u root -p` или через phpMyAdmin → вкладка SQL):
 
@@ -117,14 +117,28 @@ USE svdrivers;
 ALTER TABLE users
   ADD COLUMN rate_wheely_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER must_change_password,
   ADD COLUMN rate_yandex_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_wheely_pct,
-  ADD COLUMN rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_yandex_pct;
+  ADD COLUMN rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_yandex_pct,
+  ADD COLUMN rate_hourly_rent_rub DECIMAL(10,2) NULL DEFAULT NULL AFTER rate_own_rent_pct;
+```
+
+Если три процентные колонки уже добавлялись ранее — выполните только четвёртую:
+
+```sql
+ALTER TABLE users
+  ADD COLUMN rate_hourly_rent_rub DECIMAL(10,2) NULL DEFAULT NULL AFTER rate_own_rent_pct;
+```
+
+или идемпотентным скриптом (можно запускать повторно):
+
+```bat
+C:\php\php.exe C:\inetpub\svdrivers-web\server-php\database\migrate-add-hourly-rent-rate.php
 ```
 
 Проверка:
 
 ```sql
 SHOW COLUMNS FROM users LIKE 'rate_%';
--- должны быть видны три колонки типа decimal(5,2), Null = YES
+-- должны быть видны три колонки decimal(5,2) и rate_hourly_rent_rub decimal(10,2), Null = YES
 ```
 
 **Данные мигрировать не нужно:** у всех существующих водителей колонки останутся `NULL`, что означает «использовать глобальные настройки по умолчанию». Поведение расчётов для текущих пользователей после ALTER не меняется. Значения появятся только когда админ явно сохранит индивидуальные проценты на странице «Пользователи».

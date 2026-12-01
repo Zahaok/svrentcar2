@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
   rate_wheely_pct   DECIMAL(5,2) NULL DEFAULT NULL,  -- % от чистого заработка Wheely
   rate_yandex_pct   DECIMAL(5,2) NULL DEFAULT NULL,  -- % от общего дохода Яндекс
   rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL,  -- % от дохода по личной аренде
+  rate_hourly_rent_rub DECIMAL(10,2) NULL DEFAULT NULL, -- индивидуальная ставка ₽/час (почасовая аренда)
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_login_at TIMESTAMP NULL DEFAULT NULL,
   INDEX idx_users_role (role)
@@ -117,5 +118,12 @@ CREATE TABLE IF NOT EXISTS report_edit_logs (
 --   ALTER TABLE users
 --     ADD COLUMN rate_wheely_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER must_change_password,
 --     ADD COLUMN rate_yandex_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_wheely_pct,
---     ADD COLUMN rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_yandex_pct;
+--     ADD COLUMN rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_yandex_pct,
+--     ADD COLUMN rate_hourly_rent_rub DECIMAL(10,2) NULL DEFAULT NULL AFTER rate_own_rent_pct;
+-- ============================================================
+
+-- ============================================================
+-- МИГРАЦИЯ: индивидуальная ставка почасовой аренды (₽/час) для водителей
+-- выполняется скриптом: php server-php/database/migrate-add-hourly-rent-rate.php
+-- (идемпотентен; для новых баз колонка уже есть в CREATE TABLE users выше)
 -- ============================================================
