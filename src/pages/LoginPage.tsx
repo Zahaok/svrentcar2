@@ -11,10 +11,18 @@ export default function LoginPage() {
 
   const [busy, setBusy] = useState(false);
 
-  const handleForgot = async () => {
+  const [forgotBusy, setForgotBusy] = useState(false);
+
+  const handleForgot = async (e?: React.MouseEvent) => {
+    // На мобильных клавиатура может съедать клик по кнопке под формой —
+    // убираем фокус с поля и прокручиваем форму в начало перед действием.
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    e?.preventDefault();
     setError(''); setSuccess('');
     if (!email.trim()) { setError('Введите email, затем нажмите «Забыли пароль?»'); return; }
+    setForgotBusy(true);
     const r = await forgotPassword(email.trim());
+    setForgotBusy(false);
     if (r.success) setSuccess(r.message || 'Письмо со ссылкой для смены пароля отправлено');
     else setError(r.error || 'Не удалось отправить письмо');
   };
@@ -30,7 +38,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-white to-amber-50 flex items-center justify-center p-4">
+    // items-start на мобильных: когда клавиатура уменьшает видимую область,
+    // форма и кнопка «Забыли пароль?» остаются в зоне прокрутки, а не обрезаются
+    <div className="min-h-[100dvh] bg-gradient-to-br from-slate-100 via-white to-amber-50 flex items-start sm:items-center justify-center py-8 sm:py-0 p-4 overflow-y-auto">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-100 mb-4">
@@ -90,9 +100,11 @@ export default function LoginPage() {
           </form>
 
           <div className="mt-4 text-center">
-            <button type="button" onClick={handleForgot}
-              className="text-amber-600 hover:text-amber-700 text-sm transition-colors">
-              Забыли пароль? Сброс по email
+            {/* touch-manipulation + увеличенная область нажатия: на мобильных после
+                ввода email кнопка становилась недоступной (клик уходил в клавиатуру/прокрутку) */}
+            <button type="button" onClick={handleForgot} disabled={forgotBusy}
+              className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 -m-2 text-amber-600 hover:text-amber-700 active:bg-amber-50 rounded-lg text-sm transition-colors touch-manipulation select-none disabled:opacity-60">
+              {forgotBusy ? 'Отправляем…' : 'Забыли пароль? Сброс по email'}
             </button>
             <p className="text-gray-500 text-xs mt-2">Регистрация выполняется администратором — на почту придёт приглашение со ссылкой активации.</p>
           </div>
