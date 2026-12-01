@@ -2,6 +2,8 @@ import React, { useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { TrendingUp, Users, FileText, Receipt, Send, Wallet, CalendarClock } from 'lucide-react';
+import DateRangePicker, { DateRange, emptyRange } from '../components/DateRangePicker';
+import { periodFromReport, getPeriodRange } from '../utils/period';
 
 // Иконка рубля (₽) — вместо доллара
 const RoubleIcon = ({ className }: { className?: string }) => (
@@ -37,11 +39,26 @@ export default function DashboardPage() {
     return calculateDriverPayout(toPayoutInput(r));
   };
 
+  // Фильтр по диапазону дат, выбранному в календаре (пересечение отчётного периода с диапазоном)
+  const [dateRange, setDateRange] = React.useState<DateRange>(emptyRange);
+
+  const inSelectedRange = (r: any): boolean => {
+    if (!dateRange.start) return true;
+    const { start, end } = getPeriodRange(periodFromReport(r));
+    const from = new Date(dateRange.start.getFullYear(), dateRange.start.getMonth(), dateRange.start.getDate());
+    // Если дата окончания ещё не выбрана — считаем диапазон однодневным
+    const to = dateRange.end
+      ? new Date(dateRange.end.getFullYear(), dateRange.end.getMonth(), dateRange.end.getDate())
+      : from;
+    return end >= from && start <= to;
+  };
+
   // Recompute stats when reports change (e.g., after login following report creation)
   const stats = useMemo(() => {
-    const userReports = user?.role === 'driver'
+    const userReports = (user?.role === 'driver'
       ? reports.filter(r => r.user_id === user.id)
-      : reports;
+      : reports
+    ).filter(inSelectedRange);
 
     const totalPayout = userReports.reduce((sum, r) => sum + payoutOf(r), 0);
     const avgPayout = userReports.length > 0 ? totalPayout / userReports.length : 0;
@@ -55,21 +72,21 @@ export default function DashboardPage() {
     const totalFines = userReports.reduce((sum, r) => sum + (r.fines ?? 0), 0);
 
     return { totalPayout, avgPayout, totalWheely, totalYandex, totalManagerRepayment, totalFines, reportCount: userReports.length };
-  }, [reports, user]);
+  }, [reports, user, dateRange]);
 
   const topDrivers = useMemo(() => {
     if (user?.role === 'driver') return [];
     const driverStats = users
       .filter((u: User) => u.role === 'driver')
       .map((u: User) => {
-        const driverReports = reports.filter(r => r.user_id === u.id);
+        const driverReports = reports.filter(r => r.user_id === u.id).filter(inSelectedRange);
         const total = driverReports.reduce((sum, r) => sum + payoutOf(r), 0);
         return { name: u.username, total, count: driverReports.length };
       })
       .sort((a: { total: number }, b: { total: number }) => b.total - a.total)
       .slice(0, 5);
     return driverStats;
-  }, [reports, users, user]);
+  }, [reports, users, user, dateRange]);
 
   const cards = [
     {
@@ -132,6 +149,20 @@ export default function DashboardPage() {
         <p className="text-gray-600 mt-1">
           {user?.role === 'driver' ? 'Ваши финансовые показатели' : 'Обзор по всему парку'}
         </p>
+      </div>
+
+      {/* Календарь: выбор диапазона дат (подсветка диапазона + обе даты в поле) */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(320px,420px)_1fr] items-start">
+        <DateRangePicker
+          label="Период (диапазон дат)"
+          value={dateRange}
+          onChange={setDateRange}
+        />
+        {dateRange.start && !dateRange.end && (
+          <p className="text-xs text-gray-500 lg:self-center">
+            Выберите дату окончания — диапазон подсветится в календаре и обе даты появятся в поле.
+          </p>
+        )}
       </div>
 
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))' }}>
