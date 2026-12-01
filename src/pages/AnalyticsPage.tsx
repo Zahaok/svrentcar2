@@ -187,7 +187,7 @@ export default function AnalyticsPage() {
     const totalWheely = filteredReports.reduce((acc, r) => acc + getWheelyBreakdown(r).net, 0);
     const totalYandex = filteredReports.reduce((acc, r) => acc + getYandexBreakdown(r).net, 0);
     const totalOwnRent = filteredReports.reduce((acc, r) => acc + getOwnRentBreakdown(r).base, 0);
-    const totalHourly = filteredReports.reduce((acc, r) => acc + r.hourly_rent_hours * hourlyRentRate(), 0);
+    const totalHourly = filteredReports.reduce((acc, r) => acc + r.hourly_rent_hours * hourlyRentRate(r.user_id), 0);
     // Подпись доли в легенде: единое значение, если у всех водителей оно совпадает (иначе — «по настройкам»)
     const ownRentPcts = Array.from(new Set(filteredReports.map(r => ratesOf(r).ownRentSharePct)));
     const ownRentShareLabel = ownRentPcts.length === 1 ? `${ownRentPcts[0]}%` : 'по настройкам водителей';
@@ -244,7 +244,7 @@ export default function AnalyticsPage() {
     const wheelyData = filteredReports.map(r => Math.round(getWheelyBreakdown(r).net));
     const yandexData = filteredReports.map(r => Math.round(getYandexBreakdown(r).net));
     const managerRepaymentData = filteredReports.map(r => Math.round(getYandexBreakdown(r).managerRepayment + getOwnRentBreakdown(r).managerRepayment));
-    const rentData = filteredReports.map(r => Math.round(getOwnRentBreakdown(r).base + r.hourly_rent_hours * hourlyRentRate()));
+    const rentData = filteredReports.map(r => Math.round(getOwnRentBreakdown(r).base + r.hourly_rent_hours * hourlyRentRate(r.user_id)));
     const finesData = filteredReports.map(r => Math.round((r.fines ?? 0)));
 
     barChartInstance.current = new Chart(barChartRef.current, {

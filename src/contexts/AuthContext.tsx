@@ -43,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         wheelySharePct: r.wheelySharePct ?? undefined,
         yandexSharePct: r.yandexSharePct ?? undefined,
         ownRentSharePct: r.ownRentSharePct ?? undefined,
+        hourlyRentRateRub: r.hourlyRentRateRub ?? undefined,
       } : null;
       const hasOwn = !!clean && Object.values(clean).some((v) => v !== undefined);
       setDriverRates(u.id, hasOwn ? clean : null);
@@ -132,13 +133,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Сохранение индивидуальных процентов водителя. Бэкенд недоступен (статический
-  // деплой / оффлайн) — сохраняем локально, чтобы расчёт всё равно учитывал ставки.
+  // Сохранение индивидуальных процентов водителя (PUT /api/users/{id} с полем rates —
+  // см. server-php/routes/users.php; отдельный POST /users/{id}/rates на бэкенде также
+  // поддерживается, но PUT позволяет за один запрос обновить и профиль).
+  // Бэкенд недоступен (статический деплой / оффлайн) — сохраняем локально, чтобы
+  // расчёт всё равно учитывал ставки.
   const adminSaveDriverRates = async (id: string, rates: DriverRatesDto | null) => {
     const local = rates ? {
       wheelySharePct: rates.wheelySharePct ?? undefined,
       yandexSharePct: rates.yandexSharePct ?? undefined,
       ownRentSharePct: rates.ownRentSharePct ?? undefined,
+      hourlyRentRateRub: rates.hourlyRentRateRub ?? undefined,
     } : null;
     try {
       await api.updateUser(id, { rates: rates ?? null });

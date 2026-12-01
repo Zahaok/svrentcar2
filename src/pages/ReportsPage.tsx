@@ -417,7 +417,7 @@ function ReportForm({ report, userId, driverId, periodKind, onSave, onCancel }: 
             <label className="text-gray-600 text-sm mb-1 block">Почасовая аренда (часы)</label>
             <input type="number" value={toInputValue(hourlyRentHours)} placeholder="0" onChange={handleNumberInput(setHourlyRentHours)}
               className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <p className="text-emerald-600 text-xs mt-1">Водителю: {formatCurrency(safe(hourlyRentHours) * hourlyRentRate())} ({hourlyRentRate()}₽/час)</p>
+            <p className="text-emerald-600 text-xs mt-1">Водителю: {formatCurrency(safe(hourlyRentHours) * hourlyRentRate(driverId ?? userId))} ({hourlyRentRate(driverId ?? userId)}₽/час)</p>
           </div>
         </div>
 
@@ -598,7 +598,7 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
         </div>
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
           <p className="text-gray-600 text-xs">Доход по машине (общий оборот)</p>
-          <p className="text-gray-900 font-bold text-lg mt-1">{formatCurrency(Math.round((report.wheely_gross ?? 0) + (report.yandex_gross ?? 0) + (report.own_rent_gross ?? 0) + (report.hourly_rent_hours ?? 0) * hourlyRentRate()))}</p>
+          <p className="text-gray-900 font-bold text-lg mt-1">{formatCurrency(Math.round((report.wheely_gross ?? 0) + (report.yandex_gross ?? 0) + (report.own_rent_gross ?? 0) + (report.hourly_rent_hours ?? 0) * hourlyRentRate(report.user_id)))}</p>
         </div>
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
           <p className="text-gray-600 text-xs">Подлежит переводу</p>
@@ -639,7 +639,7 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
           <Row label={"Водителю (" + pct(effRates.ownRentSharePct / 100) + ")"} value={formatCurrency(o.base)} tone="green" />
           {(report.zsd_own_rent ?? 0) > 0 && <Row label="− ЗСД по аренде" value={`−${formatCurrency(report.zsd_own_rent ?? 0)}`} tone="red" />}
           <Row label={"Подлежит переводу (" + pct(1 - effRates.ownRentSharePct / 100) + ")"} value={formatCurrency(o.managerRepayment)} tone="orange" />
-          <Row label="Почасовая аренда" value={`${report.hourly_rent_hours ?? 0} ч. × ${hourlyRentRate()} ₽ = ${formatCurrency((report.hourly_rent_hours ?? 0) * hourlyRentRate())}`} tone="green" />
+          <Row label="Почасовая аренда" value={`${report.hourly_rent_hours ?? 0} ч. × ${hourlyRentRate(report.user_id)} ₽ = ${formatCurrency((report.hourly_rent_hours ?? 0) * hourlyRentRate(report.user_id))}`} tone="green" />
         </div>
 
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1 lg:col-span-2">

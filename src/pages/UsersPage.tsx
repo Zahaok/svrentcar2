@@ -12,12 +12,14 @@ const roleColors: Record<Role, string> = {
   driver: 'bg-gray-100 text-gray-700'
 };
 
-// Ключи индивидуальных процентов водителя
+// Ключи индивидуальных настроек заработка водителя
 type RateKey = keyof DriverRates;
-const RATE_FIELDS: { key: RateKey; title: string; def: number }[] = [
-  { key: 'wheelySharePct', title: 'Доля по Wheely', def: DEFAULT_SETTINGS.wheelySharePct },
-  { key: 'yandexSharePct', title: 'Доля по Яндекс', def: DEFAULT_SETTINGS.yandexSharePct },
-  { key: 'ownRentSharePct', title: 'Доля личной аренды', def: DEFAULT_SETTINGS.ownRentSharePct },
+const RATE_FIELDS: { key: RateKey; title: string; def: number; unit: '%' | '₽'; min: number }[] = [
+  { key: 'wheelySharePct', title: 'Доля по Wheely', def: DEFAULT_SETTINGS.wheelySharePct, unit: '%', min: 1 },
+  { key: 'yandexSharePct', title: 'Доля по Яндекс', def: DEFAULT_SETTINGS.yandexSharePct, unit: '%', min: 1 },
+  { key: 'ownRentSharePct', title: 'Доля личной аренды', def: DEFAULT_SETTINGS.ownRentSharePct, unit: '%', min: 1 },
+  // Четвёртое поле — индивидуальная стоимость часа почасовой аренды (рубли, а не проценты)
+  { key: 'hourlyRentRateRub', title: 'Почасовая аренда (часы)', def: DEFAULT_SETTINGS.hourlyRentRateRub, unit: '₽', min: 0 },
 ];
 
 export default function UsersPage() {
@@ -31,7 +33,9 @@ export default function UsersPage() {
   const [role, setRole] = useState<Role>('driver');
   const [password, setPassword] = useState('');
   // Индивидуальные проценты водителя ('' = использовать глобальную настройку)
-  const [rates, setRates] = useState<Record<RateKey, string>>({ wheelySharePct: '', yandexSharePct: '', ownRentSharePct: '' });
+  // Пустое поле = использовать глобальную настройку
+  const emptyRates = (): Record<RateKey, string> => ({ wheelySharePct: '', yandexSharePct: '', ownRentSharePct: '', hourlyRentRateRub: '' });
+  const [rates, setRates] = useState<Record<RateKey, string>>(emptyRates());
   // Реактивность: показываем актуальные значения после сохранения
   const [, setRatesTick] = useState(0);
   useEffect(() => subscribeDriverRates(() => setRatesTick(t => t + 1)), []);
@@ -52,7 +56,7 @@ export default function UsersPage() {
     setShowForm(false);
     setEditingUser(null);
     setUsername(''); setEmail(''); setPassword(''); setRole('driver');
-    setRates({ wheelySharePct: '', yandexSharePct: '', ownRentSharePct: '' });
+    setRates(emptyRates());
     setError('');
   };
 
@@ -64,37 +68,53 @@ export default function UsersPage() {
       wheelySharePct: r.wheelySharePct != null ? String(r.wheelySharePct) : '',
       yandexSharePct: r.yandexSharePct != null ? String(r.yandexSharePct) : '',
       ownRentSharePct: r.ownRentSharePct != null ? String(r.ownRentSharePct) : '',
+      hourlyRentRateRub: r.hourlyRentRateRub != null ? String(r.hourlyRentRateRub) : '',
     });
     setShowForm(true);
     setError(''); setInfo('');
   };
 
-  const ratesPayload = (): Record<RateKey, number | null> | null => {
-    const out: Record<RateKey, number | null> = { wheelySharePct: null, yandexSharePct: null, ownRentSharePct: null };
+  const ratesPayload = (): { values: Record<RateKey, number | null> | null; error?: string } => {
+    const out: Record<RateKey, number | null> = { wheelySharePct: null, yandexSharePct: null, ownRentSharePct: null, hourlyRentRateRub: null };
     let any = false;
     for (const f of RATE_FIELDS) {
       const raw = rates[f.key].trim().replace(',', '.');
       if (raw === '') continue;
       const n = Number(raw);
-      if (!Number.isFinite(n)) { setError(`Процент «${f.title}» должен быть числом`); return null; }
-      if (n < 1 || n > 99) { setError(`Процент «${f.title}» должен быть от 1 до 99`); return null; }
+      if (!Number.isFinite(n)) return { values: null, error: `Значение «${f.title}» должно быть числом` };
+      if (n < f.min || n > (f.unit === '%' ? 99 : 1_000_000)) {
+        return { values: null, error: `«${f.title}» должно быть от ${f.min} до ${f.unit === '%' ? 99 : '1 000 000'} ${f.unit}` };
+      }
       out[f.key] = n; any = true;
     }
-    return any ? out : null; // null — снять индивидуальные проценты (вернуться к глобальным)
+    // null — снять индивидуальные проценты (вернуться к глобальным)
+    return { values: any ? out : null };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(''); setInfo('');
-    const payload = role === 'driver' ? ratesPayload() : null;
-    if (payload === null && role === 'driver' && error) return;
+    let payload: Record<RateKey, number | null> | null = null;
+    if (role === 'driver') {
+      const rp = ratesPayload();
+      if (rp.error) { setError(rp.error); return; }
+      payload = rp.values;
+    }
 
     let res;
     if (editingUser) {
       res = await adminUpdateUser(editingUser.id, { username, email, role });
-      if (res.success && editingUser.role === 'driver' || res.success && role === 'driver') {
+      if (!res.success) { setError(res.error || 'Ошибка'); return; }
+      // Проценты сохраняем, если водитель (по новой или старой роли):
+      // - новая роль driver — записываем payload (null = сброс к глобальным);
+      // - была driver, стала не driver — бэкенд запрещает rates не-водителям,
+      //   но старые значения нужно снять, иначе они останутся в БД и локальном кэше.
+      if (role === 'driver') {
         const rr = await adminSaveDriverRates(editingUser.id, payload);
         if (!rr.success) { setError(rr.error || 'Не удалось сохранить проценты'); return; }
+      } else if (editingUser.role === 'driver') {
+        const rr = await adminSaveDriverRates(editingUser.id, null);
+        if (!rr.success) { setError(rr.error || 'Не удалось снять индивидуальные проценты'); return; }
       }
     } else {
       res = await adminCreateUser(username, email, role, password);
@@ -130,7 +150,7 @@ export default function UsersPage() {
     if (!r) return 'Глобальные настройки';
     const parts = RATE_FIELDS
       .filter(f => (r as any)[f.key] != null)
-      .map(f => `${f.title}: ${(r as any)[f.key]}%`);
+      .map(f => `${f.title}: ${(r as any)[f.key]}${f.unit}`);
     return parts.length ? parts.join(' · ') : 'Глобальные настройки';
   };
 
@@ -202,15 +222,15 @@ export default function UsersPage() {
               </div>
               <p className="text-xs text-gray-600 -mt-1">
                 Пустое поле = используется глобальная настройка из «Настроек расчётов»
-                (сейчас: Wheely {DEFAULT_SETTINGS.wheelySharePct}% → задаётся админом, Яндекс, аренда).
-                Все суммы в отчётах этого водителя будут считаться по указанным здесь процентам.
+                (сейчас: Wheely {DEFAULT_SETTINGS.wheelySharePct}% · Яндекс {DEFAULT_SETTINGS.yandexSharePct}% · аренда {DEFAULT_SETTINGS.ownRentSharePct}% · почасовая аренда {DEFAULT_SETTINGS.hourlyRentRateRub} ₽/ч).
+                Все суммы в отчётах этого водителя будут считаться по указанным здесь значениям.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {RATE_FIELDS.map(f => (
                   <div key={f.key}>
-                    <label className="text-gray-600 text-xs mb-1 block">{f.title} (%)</label>
-                    <input type="number" min={1} max={99} step={0.5}
-                      placeholder={`Глобально: ${f.def}%`}
+                    <label className="text-gray-600 text-xs mb-1 block">{f.title} ({f.unit})</label>
+                    <input type="number" min={f.min} max={f.unit === '%' ? 99 : 1_000_000} step={f.unit === '%' ? 0.5 : 50}
+                      placeholder={`Глобально: ${f.def}${f.unit}`}
                       value={rates[f.key]}
                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRates(prev => ({ ...prev, [f.key]: e.target.value }))}
                       className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />

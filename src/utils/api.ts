@@ -59,12 +59,13 @@ const put = <T = unknown>(p: string, body: any) =>
   request<T>(p, { method: 'PUT', body: JSON.stringify({ ...(body ?? {}), path: p }) });
 const del = <T = unknown>(p: string) => request<T>(p, { method: 'DELETE' });
 
-// Индивидуальные проценты заработка водителя (настраивает администратор).
+// Индивидуальные настройки заработка водителя (настраивает администратор).
 // null/undefined поле = «использовать глобальную настройку расчётов».
 export interface DriverRatesDto {
   wheelySharePct?: number | null;
   yandexSharePct?: number | null;
   ownRentSharePct?: number | null;
+  hourlyRentRateRub?: number | null; // ₽/час почасовой аренды
 }
 
 export interface PublicUser {

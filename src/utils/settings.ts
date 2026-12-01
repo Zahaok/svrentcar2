@@ -84,16 +84,20 @@ export function subscribeSettings(fn: (s: RateSettings) => void): () => void {
 export const wheelyShare = (userId?: string | number | null) => effectiveDriverRates(userId).wheelySharePct / 100;
 export const yandexShare = (userId?: string | number | null) => effectiveDriverRates(userId).yandexSharePct / 100;
 export const ownRentShare = (userId?: string | number | null) => effectiveDriverRates(userId).ownRentSharePct / 100;
-export const hourlyRentRate = () => getSettings().hourlyRentRateRub;
+// Стоимость часа почасовой аренды. Необязательный userId — индивидуальная ставка
+// водителя (настройка на странице «Пользователи»), иначе глобальная.
+export const hourlyRentRate = (userId?: string | number | null) => effectiveDriverRates(userId).hourlyRentRateRub;
 
 // ─── Индивидуальные проценты заработка водителей ────────────────────────────
 // Администратор может настроить процент водителя отдельно по каждому источнику
-// дохода (Wheely / Яндекс / личная аренда). Пустое (undefined) поле означает
-// «использовать глоbalную настройку» (те проценты, что заданы на странице настроек).
+// дохода: три процента (Wheely / Яндекс / личная аренда) и индивидуальная стоимость
+// часа почасовой аренды. Пустое (undefined) поле означает
+// «использовать глобальную настройку» (те значения, что заданы на странице настроек).
 export interface DriverRates {
   wheelySharePct?: number;
   yandexSharePct?: number;
   ownRentSharePct?: number;
+  hourlyRentRateRub?: number; // ₽/час почасовой аренды (индивидуально для водителя)
 }
 
 const RATES_KEY = 'svdrivers_driver_rates_v1';
@@ -105,12 +109,21 @@ const clampPct = (v: unknown): number | undefined => {
   return Math.min(99, Math.max(1, n));
 };
 
+// Индивидуальная ставка почасовой аренды: 0..1 000 000 ₽/час (как в глобальной настройке).
+const clampRub = (v: unknown): number | undefined => {
+  if (v === undefined || v === null || v === '') return undefined;
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return undefined;
+  return Math.min(1_000_000, Math.max(0, n));
+};
+
 export function sanitizeDriverRates(raw: Partial<DriverRates> | null | undefined): DriverRates {
   const r = raw ?? {};
   return {
     wheelySharePct: clampPct(r.wheelySharePct),
     yandexSharePct: clampPct(r.yandexSharePct),
     ownRentSharePct: clampPct(r.ownRentSharePct),
+    hourlyRentRateRub: clampRub(r.hourlyRentRateRub),
   };
 }
 
@@ -141,7 +154,8 @@ export function setDriverRates(userId: string | number, rates: Partial<DriverRat
     delete all[key]; // индивидуальные проценты сняты — водитель считается по глобальным
   } else {
     const clean = sanitizeDriverRates({ ...all[key], ...rates });
-    if (clean.wheelySharePct === undefined && clean.yandexSharePct === undefined && clean.ownRentSharePct === undefined) {
+    if (clean.wheelySharePct === undefined && clean.yandexSharePct === undefined
+        && clean.ownRentSharePct === undefined && clean.hourlyRentRateRub === undefined) {
       delete all[key];
     } else {
       all[key] = clean;
@@ -155,7 +169,7 @@ export function setDriverRates(userId: string | number, rates: Partial<DriverRat
   return all[key] ?? {};
 }
 
-// Эффективные проценты водителя: индивидуальные, иначе глобальные настройки.
+// Эффективные настройки заработка водителя: индивидуальные, иначе глобальные.
 export function effectiveDriverRates(userId: string | number | null | undefined): Required<DriverRates> {
   const g = getSettings();
   const d = getDriverRates(userId) ?? {};
@@ -163,6 +177,7 @@ export function effectiveDriverRates(userId: string | number | null | undefined)
     wheelySharePct: d.wheelySharePct ?? g.wheelySharePct,
     yandexSharePct: d.yandexSharePct ?? g.yandexSharePct,
     ownRentSharePct: d.ownRentSharePct ?? g.ownRentSharePct,
+    hourlyRentRateRub: d.hourlyRentRateRub ?? g.hourlyRentRateRub,
   };
 }
 

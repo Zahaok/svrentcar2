@@ -41,14 +41,23 @@ function notfound(string $msg = 'Не найдено'): never                { j
 
 // ─── Индивидуальные проценты заработка водителей ────────────────────────────
 // Хранятся в таблице users в колонках rate_wheely_pct / rate_yandex_pct /
-// rate_own_rent_pct (NULL = «использовать глобальную настройку расчётов»).
+// rate_own_rent_pct / rate_hourly_rent_rub (NULL = «использовать глобальную настройку расчётов»).
 const DRIVER_RATE_COLUMNS = [
-    'wheelySharePct'  => 'rate_wheely_pct',
-    'yandexSharePct'  => 'rate_yandex_pct',
-    'ownRentSharePct' => 'rate_own_rent_pct',
+    'wheelySharePct'   => 'rate_wheely_pct',
+    'yandexSharePct'   => 'rate_yandex_pct',
+    'ownRentSharePct'  => 'rate_own_rent_pct',
+    'hourlyRentRateRub' => 'rate_hourly_rent_rub', // ₽/час — не проценты, своя граница валидации
 ];
 
-// Строка пользователя -> DTO { wheelySharePct, yandexSharePct, ownRentSharePct } | null
+// Диапазон допустимых значений по ключу ставки (проценты 1..99, рубли 0..1 000 000).
+const DRIVER_RATE_RANGES = [
+    'wheelySharePct'    => [1, 99],
+    'yandexSharePct'    => [1, 99],
+    'ownRentSharePct'   => [1, 99],
+    'hourlyRentRateRub' => [0, 1_000_000],
+];
+
+// Строка пользователя -> DTO { wheelySharePct, yandexSharePct, ownRentSharePct, hourlyRentRateRub } | null
 function driver_rates_of(?array $u): ?array
 {
     if (!$u) return null;
@@ -76,7 +85,10 @@ function normalize_driver_rates(mixed $rates): array
         if ($v === null || $v === '') { $cols[$col] = null; continue; }
         if (!is_numeric($v)) throw new InvalidArgumentException("Поле '$key' должно быть числом");
         $n = (float)$v;
-        if ($n < 1 || $n > 99) throw new InvalidArgumentException("Поле '$key' должно быть от 1 до 99");
+        [$min, $max] = DRIVER_RATE_RANGES[$key];
+        if ($n < $min || $n > $max) {
+            throw new InvalidArgumentException("Поле '$key' должно быть от $min до $max");
+        }
         $cols[$col] = round($n, 2);
     }
     return $cols;
