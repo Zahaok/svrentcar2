@@ -43,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         wheelySharePct: r.wheelySharePct ?? undefined,
         yandexSharePct: r.yandexSharePct ?? undefined,
         ownRentSharePct: r.ownRentSharePct ?? undefined,
+        hourlyRentRateRub: r.hourlyRentRateRub ?? undefined,
       } : null;
       const hasOwn = !!clean && Object.values(clean).some((v) => v !== undefined);
       setDriverRates(u.id, hasOwn ? clean : null);
@@ -142,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       wheelySharePct: rates.wheelySharePct ?? undefined,
       yandexSharePct: rates.yandexSharePct ?? undefined,
       ownRentSharePct: rates.ownRentSharePct ?? undefined,
+      hourlyRentRateRub: rates.hourlyRentRateRub ?? undefined,
     } : null;
     try {
       await api.updateUser(id, { rates: rates ?? null });

@@ -49,7 +49,7 @@ export function calculateDriverPayout(p: PayoutInput): number {
     zsd: p.zsd,
   });
   const ownRentEarnings = getOwnRentBreakdown({ user_id: p.user_id, own_rent_gross: p.ownRentGross }).base; // gross × доля водителя из настроек администратора
-  const hourlyRentEarnings = p.hourlyRentHours * hourlyRentRate();
+  const hourlyRentEarnings = p.hourlyRentHours * hourlyRentRate(p.user_id);
 
   // Корректировки к выплатам:
   //   трезвый водитель автоматически попадает в компенсации (+);
@@ -224,7 +224,7 @@ export function exportToExcel(reports: any[], users: any[], filename: string = '
     c.payout += r.total_driver_payout ?? 0;
     c.wheely += w.base;
     c.yandex += y.net;
-    c.rent += o.base + (r.hourly_rent_hours ?? 0) * hourlyRentRate();
+    c.rent += o.base + (r.hourly_rent_hours ?? 0) * hourlyRentRate(r.user_id);
     c.mileage += r.mileage ?? 0;
     c.count += 1;
     byCar.set(carKey, c);
@@ -235,7 +235,7 @@ export function exportToExcel(reports: any[], users: any[], filename: string = '
     d.payout += r.total_driver_payout ?? 0;
     d.wheely += w.base;
     d.yandex += y.net;
-    d.rent += o.base + (r.hourly_rent_hours ?? 0) * hourlyRentRate();
+    d.rent += o.base + (r.hourly_rent_hours ?? 0) * hourlyRentRate(r.user_id);
     d.transfer += y.managerRepayment + o.managerRepayment;
     d.count += 1;
     byDriver.set(dKey, d);
@@ -255,7 +255,7 @@ export function exportToExcel(reports: any[], users: any[], filename: string = '
       r.mileage ?? 0,
       Math.round(w.base),
       Math.round(y.net),
-      Math.round(o.base + (r.hourly_rent_hours ?? 0) * hourlyRentRate()),
+      Math.round(o.base + (r.hourly_rent_hours ?? 0) * hourlyRentRate(r.user_id)),
       Math.round(r.compensations ?? 0),
       Math.round((r.bonuses ?? 0) + (r.adjustmentBonuses ?? 0)),
       Math.round(r.fines ?? 0),
