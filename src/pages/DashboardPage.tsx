@@ -2,6 +2,8 @@ import React, { useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { TrendingUp, Users, FileText, Receipt, Send, Wallet, CalendarClock } from 'lucide-react';
+import DateRangePicker, { DateRange } from '../components/DateRangePicker';
+import { reportOverlapsRange } from '../utils/period';
 
 // Иконка рубля (₽) — вместо доллара
 const RoubleIcon = ({ className }: { className?: string }) => (
@@ -29,6 +31,26 @@ export default function DashboardPage() {
     return () => { u1(); u2(); };
   }, []);
 
+  // ─── Фильтр периода (календарь): по умолчанию — текущая неделя (пн–вс) ───
+  const defaultWeekRange = (): DateRange => {
+    const now = new Date();
+    const dow = now.getDay() || 7; // пн=1 … вс=7
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (dow - 1));
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+    const iso = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { from: iso(monday), to: iso(sunday) };
+  };
+  const [range, setRange] = React.useState<DateRange>(defaultWeekRange);
+
+  // Отчёты, попадающие в выбранный диапазон (пересечение периодов отчётов с датами календаря)
+  const rangeReports = useMemo(() => {
+    const from = new Date(range.from + 'T00:00:00');
+    const to = new Date(range.to + 'T00:00:00');
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return reports;
+    return reports.filter(r => reportOverlapsRange(r as any, from, to));
+  }, [reports, range]);
+
   // Сумма к выплате с учётом актуальных процентов водителя.
   // Для отчётов, созданных до появления индивидуальных ставок (total сохранён по глобальным
   // процентам), пересчитываем payout из исходных данных отчёта.
@@ -40,8 +62,8 @@ export default function DashboardPage() {
   // Recompute stats when reports change (e.g., after login following report creation)
   const stats = useMemo(() => {
     const userReports = user?.role === 'driver'
-      ? reports.filter(r => r.user_id === user.id)
-      : reports;
+      ? rangeReports.filter(r => r.user_id === user.id)
+      : rangeReports;
 
     const totalPayout = userReports.reduce((sum, r) => sum + payoutOf(r), 0);
     const avgPayout = userReports.length > 0 ? totalPayout / userReports.length : 0;
@@ -55,21 +77,21 @@ export default function DashboardPage() {
     const totalFines = userReports.reduce((sum, r) => sum + (r.fines ?? 0), 0);
 
     return { totalPayout, avgPayout, totalWheely, totalYandex, totalManagerRepayment, totalFines, reportCount: userReports.length };
-  }, [reports, user]);
+  }, [rangeReports, user]);
 
   const topDrivers = useMemo(() => {
     if (user?.role === 'driver') return [];
     const driverStats = users
       .filter((u: User) => u.role === 'driver')
       .map((u: User) => {
-        const driverReports = reports.filter(r => r.user_id === u.id);
+        const driverReports = rangeReports.filter(r => r.user_id === u.id);
         const total = driverReports.reduce((sum, r) => sum + payoutOf(r), 0);
         return { name: u.username, total, count: driverReports.length };
       })
       .sort((a: { total: number }, b: { total: number }) => b.total - a.total)
       .slice(0, 5);
     return driverStats;
-  }, [reports, users, user]);
+  }, [rangeReports, users, user]);
 
   const cards = [
     {
@@ -132,6 +154,18 @@ export default function DashboardPage() {
         <p className="text-gray-600 mt-1">
           {user?.role === 'driver' ? 'Ваши финансовые показатели' : 'Обзор по всему парку'}
         </p>
+      </div>
+
+      {/* Выбор периода: календарь (первый щелчок — начало, второй — конец). По умолчанию — текущая неделя */}
+      <div className="flex flex-wrap items-center gap-3">
+        <DateRangePicker value={range} onChange={setRange} />
+        <button
+          type="button"
+          onClick={() => setRange(defaultWeekRange())}
+          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          Текущая неделя
+        </button>
       </div>
 
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))' }}>
