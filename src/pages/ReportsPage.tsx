@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { WeeklyReport } from '../types';
@@ -115,7 +115,7 @@ function AttachmentsEditor({ attachments, reportId, onChange }: AttachmentsEdito
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {attachments.map(a => (
-              <AttachmentChip key={a.id} att={a} reportId={reportId ?? (report?.id as any)} onRemove={() => onChange(attachments.filter(x => x.id !== a.id))} />
+              <AttachmentChip key={a.id} att={a} reportId={reportId} onRemove={() => onChange(attachments.filter(x => x.id !== a.id))} />
             ))}
           </div>
         )}
