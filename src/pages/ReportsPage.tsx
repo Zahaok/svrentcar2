@@ -7,9 +7,11 @@ import { PeriodKind, periodOf, makePeriod, periodFromReport, formatPeriodLabel, 
 import { getWheelyBreakdown } from '../utils/wheely';
 import { getYandexBreakdown } from '../utils/yandex';
 import { getOwnRentBreakdown } from '../utils/ownRent';
-import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift, Lock, Calculator } from 'lucide-react';
+import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift, Lock, Calculator, Paperclip, Image as ImageIcon, FileText, Download } from 'lucide-react';
 import { hourlyRentRate, effectiveDriverRates } from '../utils/settings';
 import { buildWeeklyAggregates, aggregateWeek, weekOfDaily } from '../utils/weeklyAggregate';
+import type { ReportAttachment as AggAttachment } from '../utils/attachments';
+import { ReportAttachment, prepareAttachment, downloadAttachment, formatFileSize, isImageMime, ACCEPT_ATTR, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_REPORT } from '../utils/attachments';
 // Актуальные проценты (глобальные настройки администратора либо индивидуальные
 // проценты водителя) для подписей в UI
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -17,6 +19,105 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 // Пустое значение в числовых полях формы (чтобы не показывать «0» в пустых полях)
 type NumOrEmpty = number | '';
 const toInputValue = (v: NumOrEmpty): string => (v === '' ? '' : String(v));
+
+// ─── Вложения к отчёту (рядом с графами расходов и компенсаций) ───
+// Формат/размер проверяются в utils/attachments.ts; изображения больше лимита
+// автоматически сжимаются в JPEG при добавлении.
+
+function AttachmentChip({ att, onRemove }: { att: ReportAttachment; onRemove?: () => void }) {
+  const isImage = isImageMime(att.mime);
+  return (
+    <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-2 py-1.5 text-xs max-w-full">
+      {isImage ? (
+        <img src={att.data} alt={att.name} title={att.name}
+          className="w-9 h-9 object-cover rounded border border-gray-200 shrink-0 cursor-zoom-in"
+          onClick={() => window.open(att.data, '_blank')} />
+      ) : (
+        <span className="w-9 h-9 flex items-center justify-center bg-gray-100 rounded border border-gray-200 shrink-0">
+          <FileText className="w-4 h-4 text-gray-500" />
+        </span>
+      )}
+      <span className="min-w-0">
+        <button type="button" onClick={() => downloadAttachment(att)} title="Скачать файл"
+          className="block truncate text-left text-gray-800 hover:text-amber-600 font-medium max-w-[160px]">
+          {att.name}
+        </button>
+        <span className="text-gray-400">{formatFileSize(att.size)}</span>
+      </span>
+      {onRemove && (
+        <button type="button" onClick={onRemove} title="Удалить вложение"
+          className="p-1 text-gray-400 hover:text-red-600 rounded shrink-0">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface AttachmentsEditorProps {
+  attachments: ReportAttachment[];
+  onChange: (next: ReportAttachment[]) => void;
+}
+
+function AttachmentsEditor({ attachments, onChange }: AttachmentsEditorProps) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setErr('');
+    setBusy(true);
+    try {
+      const next = [...attachments];
+      for (const file of Array.from(files)) {
+        if (next.length >= MAX_ATTACHMENTS_PER_REPORT) {
+          setErr(`Максимум ${MAX_ATTACHMENTS_PER_REPORT} вложений на отчёт`);
+          break;
+        }
+        if (next.some(a => a.name === file.name && a.size === file.size)) continue; // дубликаты пропускаем
+        try {
+          next.push(await prepareAttachment(file));
+        } catch (e: any) {
+          setErr(e?.message || 'Не удалось добавить файл');
+        }
+      }
+      onChange(next);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="sm:col-span-2">
+      <label className="text-gray-600 text-sm mb-1 flex items-center gap-1.5">
+        <Paperclip className="w-3.5 h-3.5 text-gray-400" /> Вложения (чеки, документы, фото)
+      </label>
+      <div className="border border-dashed border-gray-300 rounded-xl p-3 bg-gray-50 space-y-2">
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {attachments.map(a => (
+              <AttachmentChip key={a.id} att={a} onRemove={() => onChange(attachments.filter(x => x.id !== a.id))} />
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition-all cursor-pointer ${busy ? 'opacity-60 pointer-events-none' : 'bg-white border-gray-300 text-gray-700 hover:border-amber-400 hover:text-amber-600'}`}>
+            <ImageIcon className="w-4 h-4" />
+            {busy ? 'Обработка…' : 'Прикрепить файлы'}
+            <input type="file" multiple accept={ACCEPT_ATTR} className="hidden" disabled={busy}
+              onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
+          </label>
+          <span className="text-xs text-gray-400">
+            Изображения, документы, таблицы, архивы · до {formatFileSize(MAX_ATTACHMENT_BYTES)} на файл · больших изображений — автосжатие в JPEG
+          </span>
+        </div>
+        {err && (
+          <p className="text-red-600 text-xs flex items-center gap-1"><AlertCircle className="w-3.5 h-3.5 shrink-0" /> {err}</p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface ReportFormProps {
   report?: WeeklyReport;
@@ -64,6 +165,8 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
   const [mileage, setMileage] = useState<NumOrEmpty>(numOrEmpty(report?.mileage));
   // Комментарий к сумме к выплате (произвольный текст)
   const [comment, setComment] = useState<string>(report?.comment ?? '');
+  // Вложения к отчёту (рядом с расходами и компенсациями) — см. utils/attachments.ts
+  const [attachments, setAttachments] = useState<ReportAttachment[]>(report?.attachments ?? []);
 
   const safe = (n: NumOrEmpty) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 
@@ -168,6 +271,7 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       fines: safe(fines),
       zsdPayout: effZsdPayout, // вручную или автоподтянуто из ЗСД по Яндекс
       comment: comment.trim(),
+      attachments,
       total_driver_payout: safe(totalPayout),
       // Итог рассчитан по актуальным процентам водителя (см. utils/settings.ts)
       rates_applied: true
@@ -485,6 +589,7 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
               {zsdPayout !== '' && autoZsdTotal > 0 && <> · переопределено вручную (авто: {formatCurrency(autoZsdTotal)})</>}
             </p>
           </div>
+          <AttachmentsEditor attachments={attachments} onChange={setAttachments} />
         </div>
 
         {/* Наглядная раскладка (waterfall): корректировки к сумме к выплате */}
@@ -685,6 +790,14 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
               <span className="break-words whitespace-pre-wrap">{report.comment}</span>
             </div>
           )}
+          {((report.attachments ?? []).length) > 0 && (
+            <div className="mt-3">
+              <p className="text-gray-600 text-xs font-medium mb-1.5 flex items-center gap-1"><Paperclip className="w-3.5 h-3.5" /> Вложения ({(report.attachments ?? []).length})</p>
+              <div className="flex flex-wrap gap-2">
+                {(report.attachments ?? []).map(a => <AttachmentChip key={a.id} att={a} />)}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -841,6 +954,26 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
               <span className="break-words whitespace-pre-wrap">{report.comment}</span>
             </div>
           )}
+          {(() => {
+            // Вложения недели — объединение вложений всех дневных отчётов (с датой дня)
+            const weekAtts: (AggAttachment & { dayLabel?: string })[] = dailyReports.flatMap(d =>
+              (d.attachments ?? []).map(a => ({ ...a, dayLabel: `${String(d.day).padStart(2, '0')}.${String(d.month).padStart(2, '0')}` }))
+            );
+            if (weekAtts.length === 0) return null;
+            return (
+              <div className="pt-2 border-t border-amber-200">
+                <p className="text-gray-600 text-xs font-medium mb-1.5 flex items-center gap-1"><Paperclip className="w-3.5 h-3.5" /> Вложения недели ({weekAtts.length})</p>
+                <div className="flex flex-wrap gap-2">
+                  {weekAtts.map(a => (
+                    <div key={`${a.id}:${a.dayLabel}`} className="flex items-center gap-1">
+                      {a.dayLabel && <span className="text-[10px] text-gray-400">{a.dayLabel}</span>}
+                      <AttachmentChip att={a} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -854,7 +987,7 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
 export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: PeriodKind }) {
   const isDaily = periodKind === 'daily';
   const { user, usersList } = useAuth();
-  const { reports, addReport, updateReport, deleteReport, getEditLogsByReport } = useData();
+  const { reports, addReport, updateReport, setReportAttachments, deleteReport, getEditLogsByReport } = useData();
   const [showForm, setShowForm] = useState(false);
   const [editingReport, setEditingReport] = useState<WeeklyReport | null>(null);
   const [expandedLogs, setExpandedLogs] = useState<string | null>(null);
@@ -864,6 +997,9 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
   // Детальный просмотр отчёта (доступен руководителю и админу — «провалиться» в отчёт)
   const [viewingReport, setViewingReport] = useState<WeeklyReport | null>(null);
   const [error, setError] = useState('');
+  // Быстрое добавление вложений к существующему дневному отчёту (видно всем,
+  // кто видит отчёт; удаление — только у автора-водителя, руководителя и админа)
+  const [attError, setAttError] = useState<{ id: string; msg: string } | null>(null);
 
   const allUsers = usersList;
   const drivers = allUsers.filter(u => u.role === 'driver');
@@ -922,6 +1058,35 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
     if (confirm('Удалить этот отчёт?')) {
       deleteReport(id);
     }
+  };
+
+  // ─── Вложения к существующему дневному отчёту (без входа в форму редактирования) ───
+  const canRemoveAttachment = (r: WeeklyReport) =>
+    user != null && (user.role === 'manager' || user.role === 'admin' || r.user_id === user.id);
+
+  const addFilesToReport = async (r: WeeklyReport, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setAttError(null);
+    const current = r.attachments ?? [];
+    const next = [...current];
+    for (const file of Array.from(files)) {
+      if (next.length >= MAX_ATTACHMENTS_PER_REPORT) {
+        setAttError({ id: r.id, msg: `Максимум ${MAX_ATTACHMENTS_PER_REPORT} вложений на отчёт` });
+        break;
+      }
+      if (next.some(a => a.name === file.name && a.size === file.size)) continue;
+      try {
+        next.push(await prepareAttachment(file));
+      } catch (e: any) {
+        setAttError({ id: r.id, msg: e?.message || 'Не удалось добавить файл' });
+      }
+    }
+    if (next.length !== current.length) setReportAttachments(r.id, next);
+  };
+
+  const removeAttachmentFromReport = (r: WeeklyReport, attId: string) => {
+    if (!canRemoveAttachment(r)) return;
+    setReportAttachments(r.id, (r.attachments ?? []).filter(a => a.id !== attId));
   };
 
   const getFieldLabel = (field: string): string => {
@@ -1187,6 +1352,29 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                       <div className="flex items-start gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700">
                         <StickyNote className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" />
                         <span className="break-words whitespace-pre-wrap">{report.comment}</span>
+                      </div>
+                    )}
+
+                    {/* Вложения отчёта: просмотр/скачивание, добавление (водитель — к своим), удаление */}
+                    {isDaily && (
+                      <div className="space-y-1.5">
+                        {(report.attachments ?? []).length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {(report.attachments ?? []).map(a => (
+                              <AttachmentChip key={a.id} att={a}
+                                onRemove={canRemoveAttachment(report) ? () => removeAttachmentFromReport(report, a.id) : undefined} />
+                            ))}
+                          </div>
+                        )}
+                        <label className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-all ${(user?.role === 'driver' && report.user_id !== user.id) ? 'hidden' : 'bg-white border-gray-300 text-gray-600 hover:border-amber-400 hover:text-amber-600'}`}
+                          title="Прикрепить файлы к отчёту (до 1 МБ; большие изображения сжимаются в JPEG)">
+                          <Paperclip className="w-3.5 h-3.5" /> Прикрепить файл
+                          <input type="file" multiple accept={ACCEPT_ATTR} className="hidden"
+                            onChange={e => { addFilesToReport(report, e.target.files); e.target.value = ''; }} />
+                        </label>
+                        {attError?.id === report.id && (
+                          <p className="text-red-600 text-xs flex items-center gap-1"><AlertCircle className="w-3.5 h-3.5 shrink-0" /> {attError.msg}</p>
+                        )}
                       </div>
                     )}
                   </div>

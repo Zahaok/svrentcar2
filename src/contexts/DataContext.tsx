@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { WeeklyReport, ReportEditLog, ReportPeriod } from '../types';
+import type { ReportAttachment } from '../utils/attachments';
 import { generateId, calculateDriverPayout } from '../utils/calculations';
 import { toPayoutInput } from '../utils/wheely';
 import { migrateReport } from '../utils/wheely';
@@ -10,6 +11,9 @@ interface DataContextType {
   editLogs: ReportEditLog[];
   addReport: (report: Omit<WeeklyReport, 'id' | 'created_at' | 'updated_at'>) => { success: boolean; error?: string };
   updateReport: (id: string, data: Partial<WeeklyReport>, changedByUserId: string) => void;
+  // Отдельное обновление вложений: содержимое файлов не попадает в аудит-лог
+  // (в отличие от числовых полей), меняется только поле attachments отчёта.
+  setReportAttachments: (id: string, attachments: ReportAttachment[]) => void;
   deleteReport: (id: string) => void;
   getReportById: (id: string) => WeeklyReport | undefined;
   getReportsByUser: (userId: string) => WeeklyReport[];
@@ -135,6 +139,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     persistReports(updated);
   };
 
+  const setReportAttachments = (id: string, attachments: ReportAttachment[]) => {
+    const updated = reports.map(r =>
+      r.id === id ? { ...r, attachments, updated_at: new Date().toISOString() } : r
+    );
+    persistReports(updated);
+  };
+
   const deleteReport = (id: string) => {
     persistReports(reports.filter(r => r.id !== id));
     persistLogs(editLogs.filter(l => l.report_id !== id));
@@ -146,7 +157,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   return (
     <DataContext.Provider value={{
-      reports, editLogs, addReport, updateReport, deleteReport,
+      reports, editLogs, addReport, updateReport, setReportAttachments, deleteReport,
       getReportById, getReportsByUser, getEditLogsByReport
     }}>
       {children}
