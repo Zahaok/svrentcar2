@@ -100,6 +100,20 @@ CREATE TABLE IF NOT EXISTS report_edit_logs (
   INDEX idx_logs_changed_at (changed_at)
 ) ENGINE=InnoDB;
 
+-- Вложения к отчётам (чеки, фото, документы, таблицы, архивы).
+-- Метаданные — здесь; содержимое файлов — на диске сервера:
+--   <SVDRIVERS_DATA_DIR>/attachments/<report_id>/<id>  (лимит 1 МБ на файл, см. routes/attachments.php)
+CREATE TABLE IF NOT EXISTS report_attachments (
+  id CHAR(36) PRIMARY KEY,                        -- UUID v4 (генерирует сервер)
+  report_id INT NOT NULL,
+  name VARCHAR(255) NOT NULL,                     -- исходное имя файла
+  mime VARCHAR(128) NOT NULL DEFAULT 'application/octet-stream',
+  size INT NOT NULL,                              -- размер сохранённых байтов
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_attachments_report FOREIGN KEY (report_id) REFERENCES weekly_reports(id) ON DELETE CASCADE,
+  INDEX idx_attachments_report (report_id)
+) ENGINE=InnoDB;
+
 -- Демо-аккаунты создаются сидом: php server-php/database/seed.php
 -- (пароли: Admin2026! / Manager2026! / Driver2026!)
 

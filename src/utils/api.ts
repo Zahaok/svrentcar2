@@ -119,4 +119,27 @@ export const api = {
   deleteUser: (id: string) => del<{ ok: boolean }>(`/api/users/${id}`),
 
   outbox: () => get<{ mails: Array<{ to: string; subject: string; text: string }> }>('/api/dev/outbox'),
+
+  // ─── Вложения к отчётам (хранятся на сервере: метаданные в MySQL report_attachments,
+  //     файлы на диске в data/attachments/<report_id>/; base64 в localStorage не сохраняется) ───
+  listAttachments: (reportId: string | number) =>
+    get<{ attachments: ServerAttachmentDto[] }>(`/api/reports/${reportId}/attachments`),
+
+  uploadAttachment: (reportId: string | number, att: { name: string; mime: string; dataBase64: string }) =>
+    post<{ attachment: ServerAttachmentDto }>(`/api/reports/${reportId}/attachments`, {
+      name: att.name, mime: att.mime, data: att.dataBase64,
+    }),
+
+  deleteAttachment: (reportId: string | number, attId: string) =>
+    del<{ ok: boolean }>(`/api/reports/${reportId}/attachments/${attId}`),
 };
+
+// DTO вложения с сервера: метаданные без содержимого файла
+// (содержимое отдаётся отдельно эндпоинтом download, см. utils/attachments.ts).
+export interface ServerAttachmentDto {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  added_at: string;
+}

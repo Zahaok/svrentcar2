@@ -1,23 +1,86 @@
 // Вложения к отчётам (чеки, акты, сканы документов, таблицы, архивы).
-// Хранятся прямо в записи отчёта: файл читается как data URL и сохраняется
-// вместе с остальными полями WeeklyReport (localStorage / бэкенд).
+// ХРАНЕНИЕ — НА СЕРВЕРЕ: метаданные каждого файла живут в таблице MySQL
+// report_attachments, содержимое — в файле на диске
+// (server-php/data/attachments/<report_id>/<uuid>, см. server-php/routes/attachments.php).
+// В localStorage / записи отчётов base64-содержимое НЕ сохраняется — клиент
+// хранит только метаданные (ReportAttachment без поля data), а содержимое
+// подгружается по запросу через API (просмотр превью, открытие, скачивание).
 //
-// Ограничения:
+// Ограничения (проверяются и на клиенте, и на сервере):
 //  • размер готового вложения — не более MAX_ATTACHMENT_BYTES (1 МБ);
 //  • разрешены только распространённые форматы изображений, документов,
 //    таблиц и архивов (см. ACCEPT_EXTENSIONS / isAllowedFile);
 //  • «большие» изображения сжимаются на лету при загрузке: перекодирование
 //    в JPEG со снижением качества и уменьшением разрешения до fit'а в лимит.
 
-import { generateId } from './calculations';
+import { api, TOKEN_KEY } from './api';
+import type { ServerAttachmentDto } from './api';
 
 export interface ReportAttachment {
   id: string;
   name: string;      // исходное имя файла
   mime: string;      // MIME-тип сохранённого файла (после возможного сжатия)
-  size: number;      // размер сохранённых данных (байт)
-  data: string;      // data URL со всем содержимым файла
+  size: number;      // размер сохранённых данных на сервере (байт)
   added_at: string;  // ISO-дата добавления
+}
+
+// Метаданные вложения, ещё не отправленного на сервер (локальная подготовка в форме)
+interface PendingAttachment extends ReportAttachment {
+  dataBase64: string; // содержимое файла (base64) — уходит на сервер при сохранении отчёта
+}
+
+export function isPendingAttachment(a: ReportAttachment): a is PendingAttachment {
+  return typeof (a as PendingAttachment).dataBase64 === 'string';
+}
+
+// ─── Серверные URL содержимого вложений ──────────────────────────────────────
+
+export function attachmentDownloadUrl(reportId: string | number, attId: string): string {
+  const raw = (window as any)?.SVDRIVERS_API_BASE;
+  const base = typeof raw === 'string' && raw.trim() ? raw.trim().replace(/\/+$/, '') : '/api';
+  return `${base}/reports/${reportId}/attachments/${attId}/download`;
+}
+
+// Содержимое файла с сервера в виде blob-URL (для <img>/<iframe>/новой вкладки).
+// Запрос с Authorization, поэтому сначала fetch → Blob, затем object URL.
+const blobCache = new Map<string, Promise<string>>();
+
+export function attachmentBlobUrl(reportId: string | number, att: ReportAttachment): Promise<string> {
+  if (isPendingAttachment(att)) {
+    // Файл ещё не загружен на сервер (форма с несохранённым новым отчётом) — из памяти
+    return Promise.resolve(att.dataBase64);
+  }
+  const key = `${reportId}:${att.id}`;
+  let p = blobCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const res = await fetch(attachmentDownloadUrl(reportId, att.id), {
+        headers: localStorage.getItem(TOKEN_KEY)
+          ? { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}` }
+          : {},
+      });
+      if (!res.ok) throw new Error(`Не удалось загрузить вложение (${res.status})`);
+      return URL.createObjectURL(await res.blob());
+    })();
+    blobCache.set(key, p);
+    p.catch(() => blobCache.delete(key)); // повторная попытка после ошибки
+  }
+  return p;
+}
+
+export async function openAttachment(reportId: string | number, att: ReportAttachment): Promise<void> {
+  const url = await attachmentBlobUrl(reportId, att);
+  window.open(url, '_blank');
+}
+
+export async function downloadAttachment(reportId: string | number, att: ReportAttachment): Promise<void> {
+  const url = await attachmentBlobUrl(reportId, att);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = att.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 export const MAX_ATTACHMENT_BYTES = 1024 * 1024; // 1 МБ
@@ -116,9 +179,10 @@ async function compressImageToLimit(file: File): Promise<{ dataUrl: string; mime
 }
 
 // Главный вход для UI: проверяет формат/размер, при необходимости сжимает
-// изображение и возвращает готовое вложение. Бросает Error с русским
-// сообщением, которое можно показать пользователю.
-export async function prepareAttachment(file: File): Promise<ReportAttachment> {
+// изображение и возвращает подготовленное вложение (содержимое во временном
+// поле dataBase64 — будет отправлено на сервер при сохранении отчёта).
+// Бросает Error с русским сообщением, которое можно показать пользователю.
+export async function prepareAttachment(file: File): Promise<PendingAttachment> {
   if (!isAllowedFile(file)) {
     throw new Error(
       `Файл «${file.name}» недопустимого формата. Разрешены: изображения (jpg, png, gif, webp…), ` +
@@ -150,20 +214,71 @@ export async function prepareAttachment(file: File): Promise<ReportAttachment> {
   }
 
   return {
-    id: generateId(),
+    id: generateLocalId(),
     name,
     mime,
     size,
-    data,
+    dataBase64: data,   // будет отправлен на сервер при сохранении отчёта
     added_at: new Date().toISOString(),
   };
 }
 
-export function downloadAttachment(att: ReportAttachment) {
-  const a = document.createElement('a');
-  a.href = att.data;
-  a.download = att.name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+// Локальный id для ещё не загруженных на сервер вложений (сервер назначит свой UUID)
+function generateLocalId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `local-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// ─── Синхронизация списка вложений отчёта с сервером ─────────────────────────
+// diff между тем, что есть на сервере (метаданные), и тем, что в UI:
+//  • новые (с dataBase64) — загружаются POST'ом;
+//  • удалённые — DELETE'ятся.
+// Возвращает актуальный список метаданных (id — серверные UUID).
+
+export function toServerMeta(list: ReportAttachment[]): ReportAttachment[] {
+  return list.map(({ name, mime, size, added_at, ...rest }: any) => ({
+    id: rest.id, name, mime, size, added_at,
+  }));
+}
+
+export async function syncAttachmentsWithServer(
+  reportId: string | number,
+  previous: ReportAttachment[],   // вложения, которые были на сервере до правки
+  next: ReportAttachment[],       // текущий список в UI (может содержать pending)
+): Promise<ReportAttachment[]> {
+  const prevIds = new Set(previous.map(a => a.id));
+  const result: ReportAttachment[] = [];
+
+  for (const att of next) {
+    if (isPendingAttachment(att)) {
+      const uploaded = await api.uploadAttachment(reportId, {
+        name: att.name,
+        mime: att.mime,
+        dataBase64: att.dataBase64.split(',').pop() || att.dataBase64,
+      });
+      result.push(dtoToMeta(uploaded.attachment));
+    } else {
+      result.push(att);
+    }
+  }
+
+  const keptIds = new Set(next.map(a => a.id));
+  for (const old of previous) {
+    if (!keptIds.has(old.id) && prevIds.has(old.id)) {
+      try { await api.deleteAttachment(reportId, old.id); } catch { /* уже удалено */ }
+    }
+  }
+
+  return result;
+}
+
+export function dtoToMeta(d: ServerAttachmentDto): ReportAttachment {
+  return { id: d.id, name: d.name, mime: d.mime, size: d.size, added_at: d.added_at };
+}
+
+// Метаданные всех вложений отчёта с сервера
+export async function fetchReportAttachments(reportId: string | number): Promise<ReportAttachment[]> {
+  const { attachments } = await api.listAttachments(reportId);
+  return attachments.map(dtoToMeta);
 }

@@ -253,6 +253,8 @@ function route_reports(string $method, string $path): void
             }
             $isOwner = (int)$report['user_id'] === (int)$user['id'];
             if ($user['role'] === 'admin' || ($user['role'] === 'driver' && $isOwner)) {
+                // Строки БД чистятся по ON DELETE CASCADE, файлы вложений на диске — руками
+                delete_report_attachment_files($reportId);
                 Db::run('DELETE FROM weekly_reports WHERE id = ?', [$reportId]);
                 json_out(200, ['ok' => true]);
             }

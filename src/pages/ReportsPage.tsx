@@ -11,7 +11,7 @@ import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle,
 import { hourlyRentRate, effectiveDriverRates } from '../utils/settings';
 import { buildWeeklyAggregates, aggregateWeek, weekOfDaily } from '../utils/weeklyAggregate';
 import type { ReportAttachment as AggAttachment } from '../utils/attachments';
-import { ReportAttachment, prepareAttachment, downloadAttachment, formatFileSize, isImageMime, ACCEPT_ATTR, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_REPORT } from '../utils/attachments';
+import { ReportAttachment, prepareAttachment, downloadAttachment, openAttachment, attachmentBlobUrl, formatFileSize, isImageMime, ACCEPT_ATTR, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_REPORT } from '../utils/attachments';
 // Актуальные проценты (глобальные настройки администратора либо индивидуальные
 // проценты водителя) для подписей в UI
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -24,21 +24,39 @@ const toInputValue = (v: NumOrEmpty): string => (v === '' ? '' : String(v));
 // Формат/размер проверяются в utils/attachments.ts; изображения больше лимита
 // автоматически сжимаются в JPEG при добавлении.
 
-function AttachmentChip({ att, onRemove }: { att: ReportAttachment; onRemove?: () => void }) {
+// Превью изображения подгружается с сервера (blob URL) — в памяти клиента
+// base64-содержимое не хранится (см. utils/attachments.ts).
+function AttachmentPreview({ reportId, att }: { reportId?: string | number; att: ReportAttachment }) {
+  const [url, setUrl] = useState<string>('');
+  useEffect(() => {
+    let alive = true;
+    if (reportId === undefined || reportId === null || reportId === '') { setUrl(''); return; }
+    attachmentBlobUrl(reportId, att).then(u => { if (alive) setUrl(u); }).catch(() => { /* превью недоступно */ });
+    return () => { alive = false; };
+  }, [reportId, att.id]);
+  if (!url) {
+    return <span className="w-9 h-9 flex items-center justify-center bg-gray-100 rounded border border-gray-200 shrink-0 animate-pulse" />;
+  }
+  return (
+    <img src={url} alt={att.name} title={att.name}
+      className="w-9 h-9 object-cover rounded border border-gray-200 shrink-0 cursor-zoom-in"
+      onClick={() => reportId !== undefined && openAttachment(reportId, att)} />
+  );
+}
+
+function AttachmentChip({ att, reportId, onRemove }: { att: ReportAttachment; reportId?: string | number; onRemove?: () => void }) {
   const isImage = isImageMime(att.mime);
   return (
     <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-2 py-1.5 text-xs max-w-full">
       {isImage ? (
-        <img src={att.data} alt={att.name} title={att.name}
-          className="w-9 h-9 object-cover rounded border border-gray-200 shrink-0 cursor-zoom-in"
-          onClick={() => window.open(att.data, '_blank')} />
+        <AttachmentPreview att={att} reportId={reportId} />
       ) : (
         <span className="w-9 h-9 flex items-center justify-center bg-gray-100 rounded border border-gray-200 shrink-0">
           <FileText className="w-4 h-4 text-gray-500" />
         </span>
       )}
       <span className="min-w-0">
-        <button type="button" onClick={() => downloadAttachment(att)} title="Скачать файл"
+        <button type="button" onClick={() => reportId !== undefined && downloadAttachment(reportId, att)} title="Скачать файл"
           className="block truncate text-left text-gray-800 hover:text-amber-600 font-medium max-w-[160px]">
           {att.name}
         </button>
@@ -56,10 +74,11 @@ function AttachmentChip({ att, onRemove }: { att: ReportAttachment; onRemove?: (
 
 interface AttachmentsEditorProps {
   attachments: ReportAttachment[];
+  reportId?: string | number; // id сохранённого отчёта (для превью/скачивания с сервера)
   onChange: (next: ReportAttachment[]) => void;
 }
 
-function AttachmentsEditor({ attachments, onChange }: AttachmentsEditorProps) {
+function AttachmentsEditor({ attachments, reportId, onChange }: AttachmentsEditorProps) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -96,7 +115,7 @@ function AttachmentsEditor({ attachments, onChange }: AttachmentsEditorProps) {
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {attachments.map(a => (
-              <AttachmentChip key={a.id} att={a} onRemove={() => onChange(attachments.filter(x => x.id !== a.id))} />
+              <AttachmentChip key={a.id} att={a} reportId={reportId ?? (report?.id as any)} onRemove={() => onChange(attachments.filter(x => x.id !== a.id))} />
             ))}
           </div>
         )}
@@ -589,7 +608,7 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
               {zsdPayout !== '' && autoZsdTotal > 0 && <> · переопределено вручную (авто: {formatCurrency(autoZsdTotal)})</>}
             </p>
           </div>
-          <AttachmentsEditor attachments={attachments} onChange={setAttachments} />
+          <AttachmentsEditor attachments={attachments} reportId={report?.id} onChange={setAttachments} />
         </div>
 
         {/* Наглядная раскладка (waterfall): корректировки к сумме к выплате */}
@@ -794,7 +813,7 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
             <div className="mt-3">
               <p className="text-gray-600 text-xs font-medium mb-1.5 flex items-center gap-1"><Paperclip className="w-3.5 h-3.5" /> Вложения ({(report.attachments ?? []).length})</p>
               <div className="flex flex-wrap gap-2">
-                {(report.attachments ?? []).map(a => <AttachmentChip key={a.id} att={a} />)}
+                {(report.attachments ?? []).map(a => <AttachmentChip key={a.id} att={a} reportId={report.id} />)}
               </div>
             </div>
           )}
@@ -956,8 +975,8 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
           )}
           {(() => {
             // Вложения недели — объединение вложений всех дневных отчётов (с датой дня)
-            const weekAtts: (AggAttachment & { dayLabel?: string })[] = dailyReports.flatMap(d =>
-              (d.attachments ?? []).map(a => ({ ...a, dayLabel: `${String(d.day).padStart(2, '0')}.${String(d.month).padStart(2, '0')}` }))
+            const weekAtts: (AggAttachment & { dayLabel?: string; reportId?: string | number })[] = dailyReports.flatMap(d =>
+              (d.attachments ?? []).map(a => ({ ...a, reportId: d.id, dayLabel: `${String(d.day).padStart(2, '0')}.${String(d.month).padStart(2, '0')}` }))
             );
             if (weekAtts.length === 0) return null;
             return (
@@ -967,7 +986,7 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
                   {weekAtts.map(a => (
                     <div key={`${a.id}:${a.dayLabel}`} className="flex items-center gap-1">
                       {a.dayLabel && <span className="text-[10px] text-gray-400">{a.dayLabel}</span>}
-                      <AttachmentChip att={a} />
+                      <AttachmentChip att={a} reportId={a.reportId} />
                     </div>
                   ))}
                 </div>
@@ -1361,7 +1380,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                         {(report.attachments ?? []).length > 0 && (
                           <div className="flex flex-wrap gap-2">
                             {(report.attachments ?? []).map(a => (
-                              <AttachmentChip key={a.id} att={a}
+                              <AttachmentChip key={a.id} att={a} reportId={report.id}
                                 onRemove={canRemoveAttachment(report) ? () => removeAttachmentFromReport(report, a.id) : undefined} />
                             ))}
                           </div>

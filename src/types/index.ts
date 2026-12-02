@@ -59,8 +59,10 @@ export interface WeeklyReport {
   rates_applied?: boolean;
   comment?: string;           // комментарий к сумме к выплате (произвольный текст)
   // Вложения к отчёту (рядом с графами расходов и компенсаций): изображения,
-  // документы, таблицы, архивы. Каждое — не более 1 МБ (изображения больше
-  // лимита сжимаются в JPEG «на лету» при загрузке). См. utils/attachments.ts.
+  // документы, таблицы, архивы. Хранятся НА СЕРВЕРЕ (таблица report_attachments +
+  // файлы на диске, см. server-php/routes/attachments.php); здесь только метаданные.
+  // Лимит 1 МБ на файл; большие изображения сжимаются в JPEG «на лету» при загрузке.
+  // См. utils/attachments.ts.
   attachments?: ReportAttachment[];
   created_at: string;
   updated_at: string;
