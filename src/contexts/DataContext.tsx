@@ -3,7 +3,6 @@ import { WeeklyReport, ReportEditLog, ReportPeriod } from '../types';
 import { generateId, calculateDriverPayout } from '../utils/calculations';
 import { toPayoutInput } from '../utils/wheely';
 import { migrateReport } from '../utils/wheely';
-import { initializeDemoData } from '../utils/demoData';
 import { periodOf, samePeriod, periodDuplicateMessage } from '../utils/period';
 
 interface DataContextType {
@@ -33,7 +32,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [editLogs, setEditLogs] = useState<ReportEditLog[]>([]);
 
   useEffect(() => {
-    initializeDemoData();
     const stored = localStorage.getItem(REPORTS_KEY);
     if (stored) setReports(JSON.parse(stored).map(migrateReport));
     const logs = localStorage.getItem(LOGS_KEY);
