@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatDate } from '../utils/calculations';
 
 export interface DateRange {
@@ -34,12 +34,33 @@ interface Props {
   placeholder?: string;
 }
 
-// Календарь выбора диапазона дат:
+// Календарь выбора диапазона дат (выпадающий):
+//  — по умолчанию видна только кнопка-поле с выбранным диапазоном;
+//  — клик по полю открывает календарь, выбор полной даты (окончания диапазона) закрывает его;
+//  — клик вне компонента тоже закрывает календарь;
 //  — первый клик задаёт дату начала, второй — дату конца (если дата раньше начала — диапазон сдвигается);
-//  — даты диапазона подсвечиваются в календаре, границы — жирной рамкой;
-//  — обе даты отображаются в поле ввода под календарём («03.11.2026 — 09.11.2026»).
+//  — даты диапазона подсвечиваются в календаре, границы — жирной рамкой.
 export default function DateRangePicker({ value, onChange, label, placeholder = 'Выберите диапазон дат' }: Props) {
   const today = useMemo(() => norm(new Date()), []);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Закрытие выпадающего календаря по клику вне компонента
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
   // Если выбран только день (start === end), считаем диапазон «не завершённым» для подсветки середины
   const normalized: DateRange = useMemo(() => {
     const s = value.start ? norm(value.start) : null;
@@ -71,42 +92,53 @@ export default function DateRangePicker({ value, onChange, label, placeholder = 
 
   const handleDayClick = (day: Date) => {
     if (!normalized.start || (normalized.start && normalized.end)) {
-      // Начало нового диапазона
+      // Начало нового диапазона — календарь остаётся открытым для выбора окончания
       onChange({ start: day, end: null });
     } else if (day < normalized.start) {
       // Дата раньше начала — начинаем диапазон заново с этой даты
       onChange({ start: day, end: null });
     } else {
+      // Диапазон завершён — закрываем выпадающий календарь
       onChange({ start: normalized.start, end: day });
+      setOpen(false);
     }
   };
 
   const display = rangeDisplayValue(normalized);
 
   return (
-    <div className="w-full">
+    <div className="w-full" ref={rootRef}>
       {label && <label className="text-gray-600 text-sm mb-1 block">{label}</label>}
 
-      {/* Поле с отображением обеих выбранных дат */}
+      {/* Поле-кнопка с отображением обеих выбранных дат; клик открывает/закрывает календарь */}
       <div className="flex items-center gap-2">
-        <div
-          className={`flex-1 px-3 py-2 rounded-lg border text-sm min-h-[38px] flex items-center ${
-            display ? 'bg-white border-gray-300 text-gray-900' : 'bg-white border-gray-300 text-gray-400'
-          }`}
+        <button
+          type="button"
+          onClick={() => setOpen(o => !o)}
+          className={`flex-1 px-3 py-2 rounded-lg border text-sm min-h-[38px] flex items-center justify-between gap-2 transition-colors ${
+            open ? 'border-amber-400 ring-1 ring-amber-300' : 'border-gray-300 hover:border-gray-400'
+          } ${display ? 'bg-white text-gray-900' : 'bg-white text-gray-400'}`}
           title={display || placeholder}
+          aria-expanded={open}
         >
-          {pending ? (
-            <span className="text-gray-500">
-              {formatDate(normalized.start!)} — выберите дату окончания…
-            </span>
-          ) : (
-            display || placeholder
-          )}
-        </div>
+          <span className="truncate">
+            {pending ? (
+              <span className="text-gray-500">
+                {formatDate(normalized.start!)} — выберите дату окончания…
+              </span>
+            ) : (
+              display || placeholder
+            )}
+          </span>
+          <span className="flex items-center gap-1 shrink-0 text-gray-400">
+            <CalendarDays className="w-4 h-4" />
+            <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+          </span>
+        </button>
         {(normalized.start || normalized.end) && (
           <button
             type="button"
-            onClick={() => onChange(emptyRange)}
+            onClick={() => { onChange(emptyRange); setOpen(false); }}
             className="px-2 py-2 text-xs text-gray-500 hover:text-red-600 bg-gray-50 hover:bg-red-50 border border-gray-200 rounded-lg transition-colors"
             title="Сбросить диапазон"
           >
@@ -115,8 +147,9 @@ export default function DateRangePicker({ value, onChange, label, placeholder = 
         )}
       </div>
 
-      {/* Календарь */}
-      <div className="mt-2 bg-white border border-gray-200 rounded-xl p-3 select-none">
+      {/* Выпадающий календарь */}
+      {open && (
+        <div className="relative z-20 mt-2 bg-white border border-gray-200 rounded-xl p-3 shadow-lg select-none">
         <div className="flex items-center justify-between mb-2">
           <button type="button" onClick={() => shiftMonth(-1)}
             className="p-1.5 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors" aria-label="Предыдущий месяц">
@@ -162,7 +195,8 @@ export default function DateRangePicker({ value, onChange, label, placeholder = 
             );
           })}
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
