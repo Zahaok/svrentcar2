@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { WeeklyReport, ReportEditLog, ReportPeriod } from '../types';
+import type { ReportAttachment } from '../utils/attachments';
+import { toServerMeta } from '../utils/attachments';
+import { api } from '../utils/api';
 import { generateId, calculateDriverPayout } from '../utils/calculations';
 import { toPayoutInput } from '../utils/wheely';
 import { migrateReport } from '../utils/wheely';
@@ -10,6 +13,9 @@ interface DataContextType {
   editLogs: ReportEditLog[];
   addReport: (report: Omit<WeeklyReport, 'id' | 'created_at' | 'updated_at'>) => { success: boolean; error?: string };
   updateReport: (id: string, data: Partial<WeeklyReport>, changedByUserId: string) => void;
+  // Отдельное обновление вложений: содержимое файлов не попадает в аудит-лог
+  // (в отличие от числовых полей), меняется только поле attachments отчёта.
+  setReportAttachments: (id: string, attachments: ReportAttachment[]) => void;
   deleteReport: (id: string) => void;
   getReportById: (id: string) => WeeklyReport | undefined;
   getReportsByUser: (userId: string) => WeeklyReport[];
@@ -38,11 +44,25 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (logs) setEditLogs(JSON.parse(logs));
   }, []);
 
+  // NOTE: вложения хранятся на сервере (report_attachments + файлы на диске),
+  // сюда попадают только их метаданные. dataBase64 локально не персистим.
   const persistReports = (data: WeeklyReport[]) => {
     setReports(data);
-    localStorage.setItem(REPORTS_KEY, JSON.stringify(data));
+    const sanitized = data.map(r =>
+      r.attachments?.length ? { ...r, attachments: toServerMeta(r.attachments) } : r
+    );
+    localStorage.setItem(REPORTS_KEY, JSON.stringify(sanitized));
   };
 
+  // Обновление состояния без записи в localStorage (для дозаполнения серверных id вложений)
+  const setReportsState = (fn: (prev: WeeklyReport[]) => WeeklyReport[]) => {
+    setReports(prev => {
+      const next = fn(prev);
+      localStorage.setItem(REPORTS_KEY, JSON.stringify(next.map(r =>
+        r.attachments?.length ? { ...r, attachments: toServerMeta(r.attachments) } : r)));
+      return next;
+    });
+  };
   const persistLogs = (data: ReportEditLog[]) => {
     setEditLogs(data);
     localStorage.setItem(LOGS_KEY, JSON.stringify(data));
@@ -65,8 +85,50 @@ export function DataProvider({ children }: { children: ReactNode }) {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     } as WeeklyReport;
-    persistReports([...reports, newReport]);
+    // Метаданные без содержимого — в состояние/localStorage сразу; файлы — на сервер.
+    persistReports([...reports, { ...newReport, attachments: toServerMeta(newReport.attachments ?? []) }]);
+    uploadPendingAttachments(newReport.id, [], newReport.attachments ?? []);
     return { success: true };
+  };
+
+  // Загрузка новых (pending) вложений на сервер и удаление снятых с учёта.
+  // Выполняется асинхронно; по завершении метаданные отчёта обновляются серверными id.
+  const syncAttachments = async (id: string, previous: ReportAttachment[], next: ReportAttachment[]) => {
+    const prevIds = new Set(previous.map(a => a.id));
+    const keptIds = new Set(next.map(a => a.id));
+    for (const att of next) {
+      const pending = att as any;
+      if (typeof pending.dataBase64 === 'string') {
+        const { attachment } = await api.uploadAttachment(id, {
+          name: att.name,
+          mime: att.mime,
+          dataBase64: String(pending.dataBase64).split(',').pop() || pending.dataBase64,
+        });
+        previous = previous.filter(a => a.id !== att.id);
+        next = next.map(a => (a.id === att.id ? { ...toMetaDto(attachment), added_at: att.added_at } : a));
+        // меняем id в обоих списках: серверный UUID вместо локального
+        keptIds.delete(att.id); keptIds.add(attachment.id);
+        prevIds.delete(att.id); prevIds.add(attachment.id);
+      }
+    }
+    for (const old of previous) {
+      if (!keptIds.has(old.id)) {
+        try { await api.deleteAttachment(id, old.id); } catch { /* уже удалено */ }
+      }
+    }
+    return next.map(a => ({ ...a }));
+  };
+
+  const toMetaDto = (d: { id: string; name: string; mime: string; size: number; added_at: string }): ReportAttachment =>
+    ({ id: d.id, name: d.name, mime: d.mime, size: d.size, added_at: d.added_at });
+
+  const uploadPendingAttachments = (id: string, previous: ReportAttachment[], next: ReportAttachment[]) => {
+    syncAttachments(id, previous, next)
+      .then(resolved => {
+        // обновляем метаданные (серверные id) в состоянии и хранилище
+        setReportsState(prev => prev.map(r => (r.id === id ? { ...r, attachments: resolved } : r)));
+      })
+      .catch(e => console.error('[attachments]', e?.message || e));
   };
 
   const updateReport = (id: string, data: Partial<WeeklyReport>, changedByUserId: string) => {
@@ -129,10 +191,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ? { total_driver_payout: calculateDriverPayout(toPayoutInput({ ...report, ...data } as WeeklyReport)), rates_applied: true }
       : {};
 
+    const prevAtts = report.attachments ?? [];
+    const nextAtts: ReportAttachment[] | undefined = data.attachments;
     const updated = reports.map(r =>
-      r.id === id ? { ...r, ...recalcPatch, ...data, updated_at: new Date().toISOString() } : r
+      r.id === id
+        ? {
+            ...r, ...recalcPatch, ...data,
+            // в localStorage — только метаданные; загрузка файлов на сервер ниже
+            ...(nextAtts !== undefined ? { attachments: toServerMeta(nextAtts) } : {}),
+            updated_at: new Date().toISOString(),
+          }
+        : r
     );
     persistReports(updated);
+    if (nextAtts !== undefined) {
+      uploadPendingAttachments(id, prevAtts, nextAtts);
+    }
+  };
+
+  const setReportAttachments = (id: string, attachments: ReportAttachment[]) => {
+    const report = reports.find(r => r.id === id);
+    const prevAtts = report?.attachments ?? [];
+    const updated = reports.map(r =>
+      r.id === id ? { ...r, attachments: toServerMeta(attachments), updated_at: new Date().toISOString() } : r
+    );
+    persistReports(updated);
+    uploadPendingAttachments(id, prevAtts, attachments);
   };
 
   const deleteReport = (id: string) => {
@@ -146,7 +230,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   return (
     <DataContext.Provider value={{
-      reports, editLogs, addReport, updateReport, deleteReport,
+      reports, editLogs, addReport, updateReport, setReportAttachments, deleteReport,
       getReportById, getReportsByUser, getEditLogsByReport
     }}>
       {children}

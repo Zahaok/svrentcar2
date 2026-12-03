@@ -83,6 +83,8 @@ export function migrateReport(r: any): WeeklyReport {
     // вручную можно переопределить в форме.
     zsdPayout: effectiveZsdPayout(num(r.zsd), num(r.zsd_own_rent)),
     comment: typeof r.comment === 'string' ? r.comment : '',
+    // Вложения (рядом с расходами и компенсациями): массив data URL-объектов.
+    attachments: Array.isArray(r.attachments) ? r.attachments : undefined,
   };
   migrated.total_driver_payout = calculateDriverPayout(toPayoutInput(migrated));
   return migrated;

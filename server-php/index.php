@@ -14,6 +14,7 @@ require_once __DIR__ . '/lib/Db.php';
 require_once __DIR__ . '/routes/auth.php';
 require_once __DIR__ . '/routes/users.php';
 require_once __DIR__ . '/routes/reports.php';
+require_once __DIR__ . '/routes/attachments.php';
 
 set_exception_handler(function (Throwable $e): void {
     error_log('[svdrivers-php] ' . $e->getMessage());
@@ -122,6 +123,12 @@ try {
         // Индивидуальные проценты водителей (карта user_id -> rates) — только администратор.
         route_users($method, '/driver-rates');
     } elseif ($path === '/reports' || str_starts_with($path, '/reports/')) {
+        // Вложения хранятся на сервере (БД + диск) — отдельный маршрутизатор.
+        // Путь передаётся как после '/reports', так и route_reports распознаёт только '/{id}...';
+        // подмаршрут '/{id}/attachments*' обрабатывает route_report_attachments.
+        if (preg_match('#^/\d+/attachments(/|$)#', substr($path, strlen('/reports')))) {
+            route_report_attachments($method, substr($path, strlen('/reports')));
+        }
         route_reports($method, substr($path, strlen('/reports')));
     } elseif ($path === '/dev/outbox' && $method === 'GET') {
         // Статистика outbox — только локальная разработка (SMTP не настроен), доступ админу

@@ -1,7 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import DateRangePicker, { emptyRange, rangeDisplayValue } from './src/components/DateRangePicker';
-import './src/index.css';
+import DateRangePicker, { emptyRange, rangeDisplayValue } from '../src/components/DateRangePicker';
+import '../src/index.css';
 
 function App() {
   const [r, setR] = React.useState(emptyRange);
