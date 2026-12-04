@@ -110,9 +110,9 @@ export function fromBackendRow(row: BackendReportRow): WeeklyReport {
     zsd: num(row.zsd),
     own_rent_gross: num(row.own_rent_gross),
     zsd_own_rent: row.zsd_own_rent === null || row.zsd_own_rent === undefined ? undefined : num(row.zsd_own_rent),
-    // Аренда: Парковка вокзал — безналичные (−) и Прочие расходы — безналичные (−).
+    // Почасовая аренда: Парковка вокзал — наличные (−) → компенсация; Прочие расходы — безналичные (−) → расходная карта.
     // Автоподтягиваются в «Расходы по расходной карте» (корректировки к выплатам).
-    rent_station_parking_noncash: num(row.rent_station_parking_noncash ?? row.rentStationParkingNoncash),
+    rent_station_parking_cash: num(row.rent_station_parking_cash ?? row.rent_station_parking_noncash ?? row.rentStationParkingCash ?? row.rentStationParkingNoncash),
     rent_other_expenses_noncash: num(row.rent_other_expenses_noncash ?? row.rentOtherExpensesNoncash),
     hourly_rent_hours: num(row.hourly_rent_hours),
     compensations: num(row.compensations),
@@ -144,7 +144,7 @@ export function toBackendPayload(r: Partial<WeeklyReport>): BackendReportRow {
     // чтобы PHP-валидатор получил числа даже при camelCase-синонимах в состоянии.
     wheely_station_parking_cash: r.wheely_station_parking_cash ?? (r as any).wheelyStationParkingCash ?? 0,
     wheely_station_parking_noncash: r.wheely_station_parking_noncash ?? (r as any).wheelyStationParkingNoncash ?? 0,
-    rent_station_parking_noncash: r.rent_station_parking_noncash ?? (r as any).rentStationParkingNoncash ?? 0,
+    rent_station_parking_cash: r.rent_station_parking_cash ?? (r as any).rentStationParkingCash ?? 0,
     rent_other_expenses_noncash: r.rent_other_expenses_noncash ?? (r as any).rentOtherExpensesNoncash ?? 0,
   };
 }

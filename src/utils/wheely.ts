@@ -100,7 +100,7 @@ export function migrateReport(r: any): WeeklyReport {
     zsd: num(r.zsd),
     zsd_own_rent: num(r.zsd_own_rent),
     // Аренда: безналичные расходы (подтягиваются в «Расходы по расходной карте»)
-    rent_station_parking_noncash: num(r.rent_station_parking_noncash),
+    rent_station_parking_cash: num(r.rent_station_parking_cash ?? r.rent_station_parking_noncash),
     rent_other_expenses_noncash: num(r.rent_other_expenses_noncash),
     adjustmentBonuses: num(r.adjustmentBonuses),
     fines: num(r.fines),
@@ -110,7 +110,7 @@ export function migrateReport(r: any): WeeklyReport {
     // Расходы по расходной карте: сохранённое значение или автоитог из безналичных расходов аренды.
     cardExpenses: typeof r.cardExpenses === 'number' && Number.isFinite(r.cardExpenses)
       ? r.cardExpenses
-      : effectiveCardExpenses(num(r.rent_station_parking_noncash), num(r.rent_other_expenses_noncash)),
+      : effectiveCardExpenses(0, num(r.rent_other_expenses_noncash)),
     comment: typeof r.comment === 'string' ? r.comment : '',
     // Вложения (рядом с расходами и компенсациями): массив data URL-объектов.
     attachments: Array.isArray(r.attachments) ? r.attachments : undefined,
@@ -136,7 +136,7 @@ export function toPayoutInput(r: Partial<WeeklyReport>): PayoutInput {
     zsd: num(r.zsd),
     ownRentGross: num(r.own_rent_gross),
     zsdOwnRent: num(r.zsd_own_rent),
-    rentStationParkingNoncash: num(r.rent_station_parking_noncash),
+    rentStationParkingCash: num((r as any).rent_station_parking_cash ?? (r as any).rent_station_parking_noncash),
     rentOtherExpensesNoncash: num(r.rent_other_expenses_noncash),
     hourlyRentHours: num(r.hourly_rent_hours),
     compensations: num(r.compensations),

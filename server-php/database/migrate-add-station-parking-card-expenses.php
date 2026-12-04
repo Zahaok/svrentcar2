@@ -5,7 +5,8 @@
 //   weekly_reports.wheely_station_parking_noncash  — Парковка вокзал — безналичные (−) [Wheely]:
 //                                                    НЕ вычитается из заработка Wheely,
 //                                                    автоподтягивается в «Расходы по расходной карте»
-//   weekly_reports.rent_station_parking_noncash    — Аренда: Парковка вокзал — безналичные (−)
+//   weekly_reports.rent_station_parking_cash       — Почасовая аренда: Парковка вокзал — наличные (−) → «Компенсации (+)»
+//   weekly_reports.rent_station_parking_noncash    — (устарело) Аренда: Парковка вокзал — безналичные (−)
 //   weekly_reports.rent_other_expenses_noncash     — Аренда: Прочие расходы — безналичные (−)
 //   weekly_reports.card_expenses                   — Корректировки: Расходы по расходной карте (−)
 // Старая устаревшая графа wheely_airport_parking сохраняется (в расчёте не участвует);
@@ -21,7 +22,8 @@ $pdo = Db::pdo();
 $columns = [
     'wheely_station_parking_cash'    => "AFTER wheely_airport_parking",
     'wheely_station_parking_noncash' => "AFTER wheely_station_parking_cash",
-    'rent_station_parking_noncash'   => "AFTER zsd_own_rent",
+    'rent_station_parking_cash'       => "AFTER zsd_own_rent",
+    'rent_station_parking_noncash'   => "AFTER rent_station_parking_cash",
     'rent_other_expenses_noncash'    => "AFTER rent_station_parking_noncash",
     'card_expenses'                  => "AFTER zsd_payout",
 ];

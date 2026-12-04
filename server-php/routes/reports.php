@@ -14,7 +14,7 @@ const REPORT_NUMERIC_FIELDS = [
     'wheely_station_parking_cash', 'wheely_station_parking_noncash',
     'sober_driver', 'wheely_tips', 'yandex_gross', 'yandex_tips', 'zsd',
     'own_rent_gross', 'zsd_own_rent',
-    'rent_station_parking_noncash', 'rent_other_expenses_noncash',
+    'rent_station_parking_cash', 'rent_station_parking_noncash', 'rent_other_expenses_noncash',
     'hourly_rent_hours', 'compensations',
     'bonuses', 'adjustment_bonuses', 'fines', 'zsd_payout', 'card_expenses', 'total_driver_payout',
 ];

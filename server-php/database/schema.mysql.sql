@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
   zsd DECIMAL(12,2) NOT NULL DEFAULT 0,
   own_rent_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
   zsd_own_rent DECIMAL(12,2) NOT NULL DEFAULT 0,
-  rent_station_parking_noncash DECIMAL(12,2) NOT NULL DEFAULT 0, -- Аренда: Парковка вокзал — безналичные (−), автоподтягивается в расходы по расходной карте
+  rent_station_parking_cash DECIMAL(12,2) NOT NULL DEFAULT 0, -- Почасовая аренда: Парковка вокзал — наличные (−), автоподтягивается в «Компенсации (+)», из выплаты НЕ вычитается
+  rent_station_parking_noncash DECIMAL(12,2) NOT NULL DEFAULT 0, -- (устарело, оставлено для совместимости) Аренда: Парковка вокзал — безналичные (−)
   rent_other_expenses_noncash DECIMAL(12,2) NOT NULL DEFAULT 0,  -- Аренда: Прочие расходы — безналичные (−), автоподтягиваются в расходы по расходной карте
   hourly_rent_hours DECIMAL(8,2) NOT NULL DEFAULT 0,
   compensations DECIMAL(12,2) NOT NULL DEFAULT 0,

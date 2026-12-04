@@ -19,7 +19,7 @@ const SUM_FIELDS = [
   'wheely_tips', 'yandex_gross', 'yandex_tips', 'zsd', 'own_rent_gross',
   'hourly_rent_hours', 'compensations', 'bonuses', 'fines',
   'wheely_station_parking_cash', 'wheely_station_parking_noncash',
-  'rent_station_parking_noncash', 'rent_other_expenses_noncash',
+  'rent_station_parking_cash', 'rent_other_expenses_noncash',
 ] as const;
 
 export interface WeekAggregate {
@@ -113,7 +113,7 @@ export function aggregateWeek(
   const cardExpenses = hasManualCard
     ? dailyReports.reduce((s, d) => s + num((d as any).cardExpenses), 0)
     : sums.wheely_station_parking_noncash
-      + effectiveCardExpenses(sums.rent_station_parking_noncash, sums.rent_other_expenses_noncash);
+      + effectiveCardExpenses(0, sums.rent_other_expenses_noncash);
 
   // Комментарий: объединение непустых комментариев дней с указанием даты
   const commentParts = dailyReports
@@ -134,7 +134,7 @@ export function aggregateWeek(
     zsd: sums.zsd,
     ownRentGross: sums.own_rent_gross,
     zsdOwnRent: zsdOwnRentSum,
-    rentStationParkingNoncash: sums.rent_station_parking_noncash,
+    rentStationParkingCash: sums.rent_station_parking_cash,
     rentOtherExpensesNoncash: sums.rent_other_expenses_noncash,
     hourlyRentHours: sums.hourly_rent_hours,
     compensations: sums.compensations,
@@ -165,7 +165,7 @@ export function aggregateWeek(
     wheely_airport_parking: Math.round(sums.wheely_airport_parking * 100) / 100,
     wheely_station_parking_cash: Math.round(sums.wheely_station_parking_cash * 100) / 100,
     wheely_station_parking_noncash: Math.round(sums.wheely_station_parking_noncash * 100) / 100,
-    rent_station_parking_noncash: Math.round(sums.rent_station_parking_noncash * 100) / 100,
+    rent_station_parking_cash: Math.round(sums.rent_station_parking_cash * 100) / 100,
     rent_other_expenses_noncash: Math.round(sums.rent_other_expenses_noncash * 100) / 100,
     sober_driver: Math.round(sums.sober_driver * 100) / 100,
     wheely_tips: Math.round(sums.wheely_tips * 100) / 100,
