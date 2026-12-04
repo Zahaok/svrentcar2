@@ -591,10 +591,10 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       </div>
 
       <div className="space-y-4">
-        <h3 className="text-gray-900 font-medium">Аренда</h3>
+        <h3 className="text-gray-900 font-medium">Собственная аренда</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Собственная аренда (₽)</label>
+            <label className="text-gray-600 text-sm mb-1 block">Сумма за аренду (₽)</label>
             <input type="number" value={toInputValue(ownRentGross)} placeholder="0" onChange={handleNumberInput(setOwnRentGross)}
               className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
             <p className="text-emerald-600 text-xs mt-1">Водителю: {formatCurrency(ownRent.base)} ({pct(effRates.ownRentSharePct / 100)})</p>
@@ -604,24 +604,6 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
             <input type="number" value={toInputValue(zsdOwnRent)} placeholder="0" onChange={handleNumberInput(setZsdOwnRent)}
               className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
             <p className="text-red-600 text-xs mt-1">Вычитается из суммы к выплате и автоматически подтягивается в корректировки к выплатам</p>
-          </div>
-          <div>
-            <label className="text-gray-600 text-sm mb-1 block">Почасовая аренда (часы)</label>
-            <input type="number" value={toInputValue(hourlyRentHours)} placeholder="0" onChange={handleNumberInput(setHourlyRentHours)}
-              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <p className="text-emerald-600 text-xs mt-1">Водителю: {formatCurrency(safe(hourlyRentHours) * hourlyRentRate(driverId ?? userId))} ({hourlyRentRate(driverId ?? userId)}₽/час)</p>
-          </div>
-          <div>
-            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — безналичные (−)</label>
-            <input type="number" value={toInputValue(rentStationParkingNoncash)} placeholder="0" onChange={handleNumberInput(setRentStationParkingNoncash)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <p className="text-gray-500 text-xs mt-1">Автоматически подтягивается в «Расходы по расходной карте» (корректировки к выплатам) и вычитается из выплаты</p>
-          </div>
-          <div>
-            <label className="text-gray-600 text-sm mb-1 block">Прочие расходы — безналичные (−)</label>
-            <input type="number" value={toInputValue(rentOtherExpensesNoncash)} placeholder="0" onChange={handleNumberInput(setRentOtherExpensesNoncash)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <p className="text-gray-500 text-xs mt-1">Автоматически подтягиваются в «Расходы по расходной карте» (корректировки к выплатам) и вычитаются из выплаты</p>
           </div>
         </div>
 
@@ -636,6 +618,30 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
             <span className="font-bold text-orange-600">{formatCurrency(ownRent.managerRepayment)}</span>
           </div>
           <p className="text-gray-600 text-xs">Эту сумму водитель направляет руководителю из дохода по собственной аренде.</p>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <h3 className="text-gray-900 font-medium">Почасовая аренда</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="text-gray-600 text-sm mb-1 block">Почасовая аренда (часы)</label>
+            <input type="number" value={toInputValue(hourlyRentHours)} placeholder="0" onChange={handleNumberInput(setHourlyRentHours)}
+              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
+            <p className="text-emerald-600 text-xs mt-1">Водителю: {formatCurrency(safe(hourlyRentHours) * hourlyRentRate(driverId ?? userId))} ({hourlyRentRate(driverId ?? userId)}₽/час)</p>
+          </div>
+          <div>
+            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — безналичные (−)</label>
+            <input type="number" value={toInputValue(rentStationParkingNoncash)} placeholder="0" onChange={handleNumberInput(setRentStationParkingNoncash)}
+              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
+            <p className="text-gray-500 text-xs mt-1">Из выплаты НЕ вычитается · автоматически подтягивается в «Расходы по расходной карте» (справочно)</p>
+          </div>
+          <div>
+            <label className="text-gray-600 text-sm mb-1 block">Прочие расходы — безналичные (−)</label>
+            <input type="number" value={toInputValue(rentOtherExpensesNoncash)} placeholder="0" onChange={handleNumberInput(setRentOtherExpensesNoncash)}
+              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
+            <p className="text-gray-500 text-xs mt-1">Из выплаты НЕ вычитаются · автоматически подтягиваются в «Расходы по расходной карте» (справочно)</p>
+          </div>
         </div>
       </div>
 
@@ -677,8 +683,8 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
             <label className="text-gray-600 text-sm mb-1 block">Расходы по расходной карте (−)</label>
             <input type="number" value={toInputValue(cardExpenses)} placeholder={autoCardExpenses > 0 ? String(autoCardExpenses) : '0'} onChange={handleNumberInput(setCardExpenses)}
               className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <p className="text-red-600 text-xs mt-1">
-              Вычитаются из суммы к выплате · автоподтяжка безналичных расходов (Парковка вокзал — безналичные (−) + Прочие расходы — безналичные (−)): {formatCurrency(autoCardExpenses)}
+            <p className="text-gray-500 text-xs mt-1">
+              Справочная графа: из итоговой суммы к выплате НЕ вычитается · автоподтяжка безналичных расходов (Wheely: Парковка вокзал — безналичные (−) + Почасовая аренда: Парковка вокзал — безналичные (−) и Прочие расходы — безналичные (−)): {formatCurrency(autoCardExpenses)}
               {cardExpenses !== '' && autoCardExpenses > 0 && <> · переопределено вручную</>}
             </p>
           </div>
@@ -722,9 +728,9 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
             </div>
           )}
           {effCardExpenses > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-red-300">
-              <span className="text-gray-600">− Расходы по расходной карте{cardExpenses === '' ? ' (безналичные расходы, авто)' : ''}</span>
-              <span className="text-red-600 font-medium">−{formatCurrency(effCardExpenses)}</span>
+            <div className="flex justify-between items-center pl-3 border-l-2 border-gray-300">
+              <span className="text-gray-600">Расходы по расходной карте (справочно, из выплаты не вычитаются){cardExpenses === '' ? ' — безналичные расходы, авто' : ''}</span>
+              <span className="text-gray-500 font-medium">{formatCurrency(effCardExpenses)}</span>
             </div>
           )}
           <div className="flex justify-between items-center pt-2 border-t border-gray-200">
@@ -855,12 +861,15 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
           <Row label="Итого Яндекс (чистый)" value={formatCurrency(y.net)} tone="blue" />
           <Row label={"Подлежит переводу (" + pct(1 - effRates.yandexSharePct / 100) + ")"} value={formatCurrency(y.managerRepayment)} tone="orange" />
 
-          <h3 className="text-gray-900 font-semibold pt-4 mb-2">Аренда</h3>
-          <Row label="Собственная аренда (общий)" value={formatCurrency(o.gross)} />
+          <h3 className="text-gray-900 font-semibold pt-4 mb-2">Собственная аренда</h3>
+          <Row label="Сумма за аренду (общий)" value={formatCurrency(o.gross)} />
           <Row label={"Водителю (" + pct(effRates.ownRentSharePct / 100) + ")"} value={formatCurrency(o.base)} tone="green" />
           {(report.zsd_own_rent ?? 0) > 0 && <Row label="− ЗСД по аренде" value={`−${formatCurrency(report.zsd_own_rent ?? 0)}`} tone="red" />}
           <Row label={"Подлежит переводу (" + pct(1 - effRates.ownRentSharePct / 100) + ")"} value={formatCurrency(o.managerRepayment)} tone="orange" />
+          <h3 className="text-gray-900 font-semibold pt-4 mb-2">Почасовая аренда</h3>
           <Row label="Почасовая аренда" value={`${report.hourly_rent_hours ?? 0} ч. × ${hourlyRentRate(report.user_id)} ₽ = ${formatCurrency((report.hourly_rent_hours ?? 0) * hourlyRentRate(report.user_id))}`} tone="green" />
+          {(report.rent_station_parking_noncash ?? 0) > 0 && <Row label="Парковка вокзал — безналичные (справочно → расходная карта)" value={formatCurrency(report.rent_station_parking_noncash ?? 0)} />}
+          {(report.rent_other_expenses_noncash ?? 0) > 0 && <Row label="Прочие расходы — безналичные (справочно → расходная карта)" value={formatCurrency(report.rent_other_expenses_noncash ?? 0)} />}
         </div>
 
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1 lg:col-span-2">
@@ -874,7 +883,7 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
             <div>
               {(report.fines ?? 0) > 0 && <Row label="− Штрафы" value={`−${formatCurrency(report.fines ?? 0)}`} tone="red" />}
               {(report.zsdPayout ?? 0) > 0 && <Row label="− ЗСД к выплате" value={`−${formatCurrency(report.zsdPayout ?? 0)}`} tone="red" />}
-              {cardExpensesOf(report) > 0 && <Row label="− Расходы по расходной карте" value={`−${formatCurrency(cardExpensesOf(report))}`} tone="red" />}
+              {cardExpensesOf(report) > 0 && <Row label="Расходы по расходной карте (справочно, из выплаты не вычитаются)" value={formatCurrency(cardExpensesOf(report))} />}
             </div>
           </div>
           <div className="flex justify-between items-center pt-3 mt-2 border-t border-gray-200">
@@ -1033,14 +1042,18 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
           <Row label="Чистый доход по Яндекс" value={formatCurrency(y.net)} tone="blue" />
         </div>
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1">
-          <h3 className="text-gray-900 font-semibold mb-2">Аренда и корректировки</h3>
-          <Row label="Собственная аренда (база водителю)" value={formatCurrency(o.base)} tone="green" />
+          <h3 className="text-gray-900 font-semibold mb-2">Собственная аренда</h3>
+          <Row label="Сумма за аренду (база водителю)" value={formatCurrency(o.base)} tone="green" />
+          <h3 className="text-gray-900 font-semibold pt-3 mb-2">Почасовая аренда</h3>
           {(report.hourly_rent_hours ?? 0) > 0 && <Row label="Почасовая аренда" value={`${report.hourly_rent_hours} ч.`} />}
+          {(report.rent_station_parking_noncash ?? 0) > 0 && <Row label="Парковка вокзал — безналичные (справочно → расходная карта)" value={formatCurrency(report.rent_station_parking_noncash ?? 0)} />}
+          {(report.rent_other_expenses_noncash ?? 0) > 0 && <Row label="Прочие расходы — безналичные (справочно → расходная карта)" value={formatCurrency(report.rent_other_expenses_noncash ?? 0)} />}
+          <h3 className="text-gray-900 font-semibold pt-3 mb-2">Корректировки</h3>
           {report.compensations > 0 && <Row label="+ Компенсации" value={`+${formatCurrency(report.compensations)}`} tone="green" />}
           {(report.adjustmentBonuses ?? 0) > 0 && <Row label="+ Бонусы" value={`+${formatCurrency(report.adjustmentBonuses ?? 0)}`} tone="green" />}
           {(report.fines ?? 0) > 0 && <Row label="− Штрафы" value={`−${formatCurrency(report.fines)}`} tone="red" />}
           {(report.zsdPayout ?? 0) > 0 && <Row label="− ЗСД из выплаты" value={`−${formatCurrency(report.zsdPayout)}`} tone="red" />}
-          {cardExpensesOf(report) > 0 && <Row label="− Расходы по расходной карте" value={`−${formatCurrency(cardExpensesOf(report))}`} tone="red" />}
+          {cardExpensesOf(report) > 0 && <Row label="Расходы по расходной карте (справочно, из выплаты не вычитаются)" value={formatCurrency(cardExpensesOf(report))} />}
         </div>
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 space-y-2">
           <div className="flex justify-between items-center">
@@ -1202,9 +1215,14 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       yandex_gross: 'Доход Яндекс',
       yandex_tips: 'Чаевые Яндекс',
       zsd: 'ЗСД',
-      own_rent_gross: 'Аренда (собственная)',
+      own_rent_gross: 'Сумма за аренду (собственная)',
       zsd_own_rent: 'ЗСД по аренде',
       hourly_rent_hours: 'Почас. часы',
+      wheely_station_parking_cash: 'Wheely: Парковка вокзал — наличные',
+      wheely_station_parking_noncash: 'Wheely: Парковка вокзал — безналичные',
+      rent_station_parking_noncash: 'Почасовая аренда: Парковка вокзал — безналичные',
+      rent_other_expenses_noncash: 'Почасовая аренда: Прочие расходы — безналичные',
+      cardExpenses: 'Расходы по расходной карте',
       grnz: 'ГРНЗ',
       mileage: 'Пробег ТС',
       car: 'Автомобиль',

@@ -120,6 +120,8 @@ export function fromBackendRow(row: BackendReportRow): WeeklyReport {
     adjustmentBonuses: num(row.adjustment_bonuses ?? row.adjustmentBonuses),
     fines: num(row.fines),
     zsdPayout: num(row.zsd_payout ?? row.zsdPayout),
+    // Расходы по расходной карте (справочная графа корректировок к выплатам)
+    cardExpenses: num(row.card_expenses ?? row.cardExpenses),
     total_driver_payout: num(row.total_driver_payout),
     created_at: String(row.created_at ?? ''),
     updated_at: String(row.updated_at ?? ''),
@@ -137,6 +139,7 @@ export function toBackendPayload(r: Partial<WeeklyReport>): BackendReportRow {
     day: kind === 'daily' ? r.day ?? 0 : 0,
     adjustment_bonuses: r.adjustmentBonuses ?? 0,
     zsd_payout: r.zsdPayout ?? 0,
+    card_expenses: r.cardExpenses ?? 0,
     // Новые поля (snake_case — совпадают с колонками MySQL) прокидываем явно,
     // чтобы PHP-валидатор получил числа даже при camelCase-синонимах в состоянии.
     wheely_station_parking_cash: r.wheely_station_parking_cash ?? (r as any).wheelyStationParkingCash ?? 0,
