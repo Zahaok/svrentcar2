@@ -99,6 +99,10 @@ export function fromBackendRow(row: BackendReportRow): WeeklyReport {
     wheely_gross: num(row.wheely_gross),
     wheely_agent_fee: num(row.wheely_agent_fee),
     wheely_airport_parking: num(row.wheely_airport_parking),
+    // Парковка вокзал (Wheely): наличные / безналичные. Для старых записей поле
+    // отсутствует — 0 (данные миграцией переносятся из «Парковка аэропорт»).
+    wheely_station_parking_cash: num(row.wheely_station_parking_cash ?? row.stationParkingCash),
+    wheely_station_parking_noncash: num(row.wheely_station_parking_noncash ?? row.stationParkingNoncash),
     sober_driver: num(row.sober_driver),
     wheely_tips: num(row.wheely_tips),
     yandex_gross: num(row.yandex_gross),
@@ -106,6 +110,10 @@ export function fromBackendRow(row: BackendReportRow): WeeklyReport {
     zsd: num(row.zsd),
     own_rent_gross: num(row.own_rent_gross),
     zsd_own_rent: row.zsd_own_rent === null || row.zsd_own_rent === undefined ? undefined : num(row.zsd_own_rent),
+    // Аренда: Парковка вокзал — безналичные (−) и Прочие расходы — безналичные (−).
+    // Автоподтягиваются в «Расходы по расходной карте» (корректировки к выплатам).
+    rent_station_parking_noncash: num(row.rent_station_parking_noncash ?? row.rentStationParkingNoncash),
+    rent_other_expenses_noncash: num(row.rent_other_expenses_noncash ?? row.rentOtherExpensesNoncash),
     hourly_rent_hours: num(row.hourly_rent_hours),
     compensations: num(row.compensations),
     bonuses: num(row.bonuses),
@@ -129,5 +137,11 @@ export function toBackendPayload(r: Partial<WeeklyReport>): BackendReportRow {
     day: kind === 'daily' ? r.day ?? 0 : 0,
     adjustment_bonuses: r.adjustmentBonuses ?? 0,
     zsd_payout: r.zsdPayout ?? 0,
+    // Новые поля (snake_case — совпадают с колонками MySQL) прокидываем явно,
+    // чтобы PHP-валидатор получил числа даже при camelCase-синонимах в состоянии.
+    wheely_station_parking_cash: r.wheely_station_parking_cash ?? (r as any).wheelyStationParkingCash ?? 0,
+    wheely_station_parking_noncash: r.wheely_station_parking_noncash ?? (r as any).wheelyStationParkingNoncash ?? 0,
+    rent_station_parking_noncash: r.rent_station_parking_noncash ?? (r as any).rentStationParkingNoncash ?? 0,
+    rent_other_expenses_noncash: r.rent_other_expenses_noncash ?? (r as any).rentOtherExpensesNoncash ?? 0,
   };
 }
