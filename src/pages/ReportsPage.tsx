@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { WeeklyReport } from '../types';
-import { calculateDriverPayout, getWeekNumber, formatDate, formatCurrency, formatDateTime, exportToExcel, effectiveZsdPayout } from '../utils/calculations';
+import { calculateDriverPayout, getWeekNumber, formatDate, formatCurrency, formatDateTime, exportToExcel, effectiveZsdPayout, effectiveCardExpenses } from '../utils/calculations';
 import { PeriodKind, periodOf, makePeriod, periodFromReport, formatPeriodLabel, formatPeriodShort, daysInMonth, comparePeriodsDesc, samePeriod } from '../utils/period';
 import { getWheelyBreakdown } from '../utils/wheely';
 import { getYandexBreakdown } from '../utils/yandex';
@@ -166,7 +166,17 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
   const [day, setDay] = useState<number>(report?.day || currentDate);
   const [wheelyGross, setWheelyGross] = useState<NumOrEmpty>(numOrEmpty(report?.wheely_gross));
   const [wheelyAgentFee, setWheelyAgentFee] = useState<NumOrEmpty>(numOrEmpty(report?.wheely_agent_fee));
-  const [wheelyAirportParking, setWheelyAirportParking] = useState<NumOrEmpty>(numOrEmpty(report?.wheely_airport_parking));
+  // Устаревшая графа «Парковка аэропорт (−)» — в расчёте не участвует; поле из формы удалено.
+  const wheelyAirportParking: NumOrEmpty = numOrEmpty(report?.wheely_airport_parking);
+  // Парковка вокзал (Wheely): наличные и безналичные (−). Из общего заработка по Wheely НЕ вычитаются;
+  // безналичные автоматически подтягиваются в «Расходы по расходной карте» (корректировки к выплатам).
+  const [stationParkingCash, setStationParkingCash] = useState<NumOrEmpty>(numOrEmpty(report?.wheely_station_parking_cash));
+  const [stationParkingNoncash, setStationParkingNoncash] = useState<NumOrEmpty>(numOrEmpty(report?.wheely_station_parking_noncash));
+  // Аренда: безналичные расходы — автоподтягиваются в «Расходы по расходной карте»
+  const [rentStationParkingNoncash, setRentStationParkingNoncash] = useState<NumOrEmpty>(numOrEmpty(report?.rent_station_parking_noncash));
+  const [rentOtherExpensesNoncash, setRentOtherExpensesNoncash] = useState<NumOrEmpty>(numOrEmpty(report?.rent_other_expenses_noncash));
+  // Расходы по расходной карте (корректировки к выплатам): пусто = автоитог из безналичных расходов
+  const [cardExpenses, setCardExpenses] = useState<NumOrEmpty>(report?.cardExpenses !== undefined && Number.isFinite(Number(report?.cardExpenses)) && Number(report?.cardExpenses) !== 0 ? Number(report?.cardExpenses) : '');
   const [soberDriver, setSoberDriver] = useState<NumOrEmpty>(numOrEmpty(report?.sober_driver));
   const [wheelyTips, setWheelyTips] = useState<NumOrEmpty>(numOrEmpty(report?.wheely_tips));
   const [yandexGross, setYandexGross] = useState<NumOrEmpty>(numOrEmpty(report?.yandex_gross));
@@ -203,6 +213,8 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
     wheely_gross: safe(wheelyGross),
     wheely_agent_fee: safe(wheelyAgentFee),
     wheely_airport_parking: safe(wheelyAirportParking),
+    wheely_station_parking_cash: safe(stationParkingCash),
+    wheely_station_parking_noncash: safe(stationParkingNoncash),
     sober_driver: safe(soberDriver),
     bonuses: safe(bonuses),
   });
@@ -224,6 +236,13 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
   const autoZsdTotal = effectiveZsdPayout(safe(zsd), safe(zsdOwnRent));
   const effZsdPayout = zsdPayout === '' ? autoZsdTotal : safe(zsdPayout);
 
+  // Расходы по расходной карте (корректировки к выплатам): автоподтяжка безналичных расходов —
+  // Парковка вокзал — безналичные (−) [Wheely и Аренда] + Прочие расходы — безналичные (−) [Аренда].
+  // Пока поле не переопределено вручную, используем их сумму; сумма вычитается из выплаты.
+  const autoCardExpenses = safe(stationParkingNoncash)
+    + effectiveCardExpenses(safe(rentStationParkingNoncash), safe(rentOtherExpensesNoncash));
+  const effCardExpenses = cardExpenses === '' ? autoCardExpenses : safe(cardExpenses);
+
   // Поле «Компенсации» = ручная часть + автокомпенсация «трезвый водитель».
   const autoSober = safe(soberDriver);
   const effectiveCompensations = safe(manualComp) + autoSober;
@@ -233,6 +252,8 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
     wheelyGross: safe(wheelyGross),
     wheelyAgentFee: safe(wheelyAgentFee),
     wheelyAirportParking: safe(wheelyAirportParking),
+    wheelyStationParkingCash: safe(stationParkingCash),
+    wheelyStationParkingNoncash: safe(stationParkingNoncash),
     soberDriver: safe(soberDriver),
     wheelyTips: safe(wheelyTips),
     yandexGross: safe(yandexGross),
@@ -240,16 +261,19 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
     zsd: safe(zsd),
     ownRentGross: safe(ownRentGross),
     zsdOwnRent: safe(zsdOwnRent),
+    rentStationParkingNoncash: safe(rentStationParkingNoncash),
+    rentOtherExpensesNoncash: safe(rentOtherExpensesNoncash),
     hourlyRentHours: safe(hourlyRentHours),
     compensations: safe(manualComp), // только ручная часть — трезвый водитель добавляется отдельно (авто)
     bonuses: safe(bonuses),
     adjustmentBonuses: safe(adjustmentBonuses),
     fines: safe(fines),
     zsdPayout: effZsdPayout,
+    cardExpenses: effCardExpenses,
   });
 
-  // Доход до корректировок к выплатам (без компенсаций, штрафов и ЗСД из выплаты)
-  const payoutBeforeAdjustments = totalPayout - effectiveCompensations - safe(adjustmentBonuses) + safe(fines) + effZsdPayout;
+  // Доход до корректировок к выплатам (без компенсаций, штрафов, ЗСД и расходов по расходной карте)
+  const payoutBeforeAdjustments = totalPayout - effectiveCompensations - safe(adjustmentBonuses) + safe(fines) + effZsdPayout + effCardExpenses;
 
   const periodLabel = formatPeriodLabel(makePeriod(periodKind, year, periodKind === 'daily' ? month : weekNumber, day));
 
@@ -278,6 +302,10 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       wheely_gross: safe(wheelyGross),
       wheely_agent_fee: safe(wheelyAgentFee),
       wheely_airport_parking: safe(wheelyAirportParking),
+      wheely_station_parking_cash: safe(stationParkingCash),
+      wheely_station_parking_noncash: safe(stationParkingNoncash),
+      rent_station_parking_noncash: safe(rentStationParkingNoncash),
+      rent_other_expenses_noncash: safe(rentOtherExpensesNoncash),
       sober_driver: safe(soberDriver),
       wheely_tips: safe(wheelyTips),
       yandex_gross: safe(yandexGross),
@@ -289,6 +317,7 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       bonuses: safe(bonuses),
       fines: safe(fines),
       zsdPayout: effZsdPayout, // вручную или автоподтянуто из ЗСД по Яндекс
+      cardExpenses: effCardExpenses, // вручную или автоитог безналичных расходов (парковка вокзал + прочие)
       comment: comment.trim(),
       attachments,
       total_driver_payout: safe(totalPayout),
@@ -408,10 +437,16 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
             <p className="text-red-600 text-xs mt-1">Вычитается из общего заработка по Wheely</p>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Парковка аэропорт (−)</label>
-            <input type="number" value={toInputValue(wheelyAirportParking)} placeholder="0" onChange={handleNumberInput(setWheelyAirportParking)}
+            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — наличные (−)</label>
+            <input type="number" value={toInputValue(stationParkingCash)} placeholder="0" onChange={handleNumberInput(setStationParkingCash)}
               className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <p className="text-red-600 text-xs mt-1">Вычитается из общего заработка по Wheely</p>
+            <p className="text-gray-500 text-xs mt-1">Из общего заработка по Wheely НЕ вычитается (справочная сумма, оплачена наличными)</p>
+          </div>
+          <div>
+            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — безналичные (−)</label>
+            <input type="number" value={toInputValue(stationParkingNoncash)} placeholder="0" onChange={handleNumberInput(setStationParkingNoncash)}
+              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
+            <p className="text-gray-500 text-xs mt-1">Из заработка по Wheely НЕ вычитается · автоматически подтягивается в «Расходы по расходной карте» (корректировки к выплатам)</p>
           </div>
           <div>
             <label className="text-gray-600 text-sm mb-1 block">Трезвый водитель (−)</label>
