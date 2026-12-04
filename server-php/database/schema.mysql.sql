@@ -59,7 +59,9 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
   car VARCHAR(191) NULL,
   wheely_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
   wheely_agent_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
-  wheely_airport_parking DECIMAL(12,2) NOT NULL DEFAULT 0,
+  wheely_airport_parking DECIMAL(12,2) NOT NULL DEFAULT 0, -- [устарело] не участвует в расчёте (см. парковка вокзал)
+  wheely_station_parking_cash DECIMAL(12,2) NOT NULL DEFAULT 0,     -- Парковка вокзал — наличные (−): НЕ вычитается из заработка Wheely
+  wheely_station_parking_noncash DECIMAL(12,2) NOT NULL DEFAULT 0,  -- Парковка вокзал — безналичные (−): НЕ вычитается из Wheely, входит в «Расходы по расходной карте»
   sober_driver DECIMAL(12,2) NOT NULL DEFAULT 0,
   wheely_tips DECIMAL(12,2) NOT NULL DEFAULT 0,
   yandex_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -67,12 +69,15 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
   zsd DECIMAL(12,2) NOT NULL DEFAULT 0,
   own_rent_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
   zsd_own_rent DECIMAL(12,2) NOT NULL DEFAULT 0,
+  rent_station_parking_noncash DECIMAL(12,2) NOT NULL DEFAULT 0, -- Аренда: Парковка вокзал — безналичные (−), автоподтягивается в расходы по расходной карте
+  rent_other_expenses_noncash DECIMAL(12,2) NOT NULL DEFAULT 0,  -- Аренда: Прочие расходы — безналичные (−), автоподтягиваются в расходы по расходной карте
   hourly_rent_hours DECIMAL(8,2) NOT NULL DEFAULT 0,
   compensations DECIMAL(12,2) NOT NULL DEFAULT 0,
   bonuses DECIMAL(12,2) NOT NULL DEFAULT 0,
   adjustment_bonuses DECIMAL(12,2) NOT NULL DEFAULT 0,
   fines DECIMAL(12,2) NOT NULL DEFAULT 0,
   zsd_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
+  card_expenses DECIMAL(12,2) NOT NULL DEFAULT 0, -- Расходы по расходной карте (−): автоподтяжка безналичных расходов, можно переопределить вручную
   total_driver_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
   comment TEXT NULL,
   edited_by_admin TINYINT(1) NOT NULL DEFAULT 0,
