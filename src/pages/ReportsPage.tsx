@@ -345,6 +345,29 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
     setter(e.target.value === '' ? '' : Number(e.target.value));
   };
 
+
+  const hint1 = {Водителю {pct(effRates.wheelySharePct / 100)} от чистого заработка: {formatCurrency(wheely.driverShare)}};
+  const hint2 = {Вычитается из общего заработка по Wheely};
+  const hint3 = {Из общего заработка по Wheely НЕ вычитается · автоматически подтягивается в «Компенсации (+)» (корректировки к выплатам)};
+  const hint4 = {Из заработка по Wheely НЕ вычитается · автоматически подтягивается в «Расходы по расходной карте» (справочно, из выплаты не вычитается)};
+  const hint5 = {Вычитается из заработка по Wheely и автоматически попадает в компенсации (+ к выплате)};
+  const hint6 = {Прибавляются к уже вычтенной доле водителя (не участвуют в распределении долей)};
+  const hint7 = {Прибавляются к итоговой сумме к выплате (не участвуют в расчёте доли)};
+  const hint8 = Сумма, подлежащая переводу руководителю — водитель направляет её из своей части заработка по Яндекс.;
+  const hint9 = {База водителю: {formatCurrency(yandex.base)} ({pct(effRates.yandexSharePct / 100)})};
+  const hint10 = {Вычитается из заработка по Яндекс};
+  const hint11 = {Вычитается из заработка по Яндекс и автоматически подтягивается в корректировки к выплатам};
+  const hint12 = Сумма, подлежащая переводу руководителю — водитель направляет её из дохода по собственной аренде.;
+  const hint13 = {Водителю: {formatCurrency(ownRent.base)} ({pct(effRates.ownRentSharePct / 100)})};
+  const hint14 = {Вычитается из суммы к выплате и автоматически подтягивается в корректировки к выплатам};
+  const hint15 = {Водителю: {formatCurrency(safe(hourlyRentHours) * hourlyRentRate(driverId ?? userId))} ({hourlyRentRate(driverId ?? userId)}₽/час)};
+  const hint16 = {Из выплаты НЕ вычитается · автоматически подтягивается в «Компенсации (+)»};
+  const hint17 = {Из выплаты НЕ вычитаются · автоматически подтягиваются в «Расходы по расходной карте» (справочно)};
+  const hint18 = {Прибавляются к сумме к выплате. Итого с автокомпенсациями: {formatCurrency(effectiveCompensations)} {autoSober > 0 && <> (включая трезвого водителя: +{formatCurrency(autoSober)})</>}};
+  const hint19 = {Прибавляются к итоговой сумме к выплате};
+  const hint20 = {Вычитаются из суммы к выплате};
+  const hint21 = {Вычитается из суммы к выплате {zsdPayout === '' && autoZsdTotal > 0 && <> · автоматически подтянуто (ЗСД Яндекс + ЗСД аренда): {formatCurrency(autoZsdTotal)}</>} {zsdPayout !== '' && autoZsdTotal > 0 && <> · переопределено вручную (авто: {formatCurrency(autoZsdTotal)})</>}};
+  const hint22 = {Справочная графа: из итоговой суммы к выплате НЕ вычитается · автоподтяжка безналичных расходов (Wheely: Парковка вокзал — безналичные (−) + Почасовая аренда: Прочие расходы — безналичные (−)): {formatCurrency(autoCardExpenses)} {cardExpenses !== '' && autoCardExpenses > 0 && <> · переопределено вручную</>}};
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
@@ -427,174 +450,27 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
         <h3 className="text-gray-900 font-medium">Доход по Wheely</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Общий доход Wheely (₽)</label>
-            <input type="number" value={toInputValue(wheelyGross)} placeholder="0" onChange={handleNumberInput(setWheelyGross)}
-              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <FieldHint text="{Водителю {pct(effRates.wheelySharePct / 100)} от чистого заработка: {formatCurrency(wheely.driverShare)}}" />
+            <label className="text-gray-600 text-sm mb-1 block">Общий доход Wheely (₽){hint1} <FieldHint text={hint1} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Агентское вознаграждение (−)</label>
-            <input type="number" value={toInputValue(wheelyAgentFee)} placeholder="0" onChange={handleNumberInput(setWheelyAgentFee)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Вычитается из общего заработка по Wheely}" />
+            <label className="text-gray-600 text-sm mb-1 block">Агентское вознаграждение (−){hint2} <FieldHint text={hint2} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — наличные (−)</label>
-            <input type="number" value={toInputValue(stationParkingCash)} placeholder="0" onChange={handleNumberInput(setStationParkingCash)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Из общего заработка по Wheely НЕ вычитается · автоматически подтягивается в «Компенсации (+)» (корректировки к выплатам)}" />
+            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — наличные (−){hint3} <FieldHint text={hint3} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — безналичные (−)</label>
-            <input type="number" value={toInputValue(stationParkingNoncash)} placeholder="0" onChange={handleNumberInput(setStationParkingNoncash)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Из заработка по Wheely НЕ вычитается · автоматически подтягивается в «Расходы по расходной карте» (справочно, из выплаты не вычитается)}" />
+            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — безналичные (−){hint4} <FieldHint text={hint4} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Трезвый водитель (−)</label>
-            <input type="number" value={toInputValue(soberDriver)} placeholder="0" onChange={handleNumberInput(setSoberDriver)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Вычитается из заработка по Wheely и автоматически попадает в компенсации (+ к выплате)}" />
+            <label className="text-gray-600 text-sm mb-1 block">Трезвый водитель (−){hint5} <FieldHint text={hint5} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Бонусы Wheely (+)</label>
-            <input type="number" value={toInputValue(bonuses)} placeholder="0" onChange={handleNumberInput(setBonuses)}
-              className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-300" min="0" step="0.01" />
-            <FieldHint text="{Прибавляются к уже вычтенной доле водителя (не участвуют в распределении долей)}" />
+            <label className="text-gray-600 text-sm mb-1 block">Бонусы Wheely (+){hint6} <FieldHint text={hint6} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Чаевые Wheely (+)</label>
-            <input type="number" value={toInputValue(wheelyTips)} placeholder="0" onChange={handleNumberInput(setWheelyTips)}
-              className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-300" min="0" step="0.01" />
-            <FieldHint text="{Прибавляются к итоговой сумме к выплате (не участвуют в расчёте доли)}" />
-          </div>
-        </div>
-
-        {/* Наглядная раскладка (waterfall): как формируется доход по Wheely */}
-        <div className="bg-gray-50 rounded-xl p-4 border border-gray-200 space-y-2 text-sm">
-          <div className="flex justify-between items-center">
-            <span className="text-gray-600">Общий заработок по Wheely</span>
-            <span className="text-gray-900 font-medium">{formatCurrency(wheely.gross)}</span>
-          </div>
-          {wheely.agentFee > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-red-300">
-              <span className="text-gray-600">− Агентское вознаграждение</span>
-              <span className="text-red-600 font-medium">−{formatCurrency(wheely.agentFee)}</span>
-            </div>
-          )}
-          {wheely.stationParkingCash > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-emerald-300">
-              <span className="text-gray-600">Парковка вокзал — наличные (из заработка не вычитается → «Компенсации +»)</span>
-              <span className="text-emerald-600 font-medium">+{formatCurrency(wheely.stationParkingCash)}</span>
-            </div>
-          )}
-          {wheely.stationParkingNoncash > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-gray-300">
-              <span className="text-gray-600">Парковка вокзал — безналичные (справочно → «Расходы по расходной карте», из выплаты не вычитается)</span>
-              <span className="text-gray-500 font-medium">{formatCurrency(wheely.stationParkingNoncash)}</span>
-            </div>
-          )}
-          {wheely.soberDriver > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-red-300">
-              <span className="text-gray-600">− Трезвый водитель</span>
-              <span className="text-red-600 font-medium">−{formatCurrency(wheely.soberDriver)}</span>
-            </div>
-          )}
-          {wheely.bonuses > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-emerald-300">
-              <span className="text-gray-600">+ Бонусы (к доле водителя, после вычета доли)</span>
-              <span className="text-emerald-600 font-medium">+{formatCurrency(wheely.bonuses)}</span>
-            </div>
-          )}
-          <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-            <span className="text-gray-600">Чистый заработок Wheely (после вычетов)</span>
-            <span className={`font-semibold ${wheely.netGross >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(wheely.netGross)}</span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-gray-600">Водителю ({pct(effRates.wheelySharePct / 100)} от чистого заработка)</span>
-            <span className={`font-medium ${wheely.driverShare >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(wheely.driverShare)}</span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-amber-600 font-medium">К выплате по Wheely ({pct(effRates.wheelySharePct / 100)} + бонусы)</span>
-            <span className={`font-bold ${wheely.net >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(wheely.base)}</span>
-          </div>
-          {wheely.managerShare > 0 && (
-            <div className="flex justify-between items-center text-xs text-gray-400">
-              <span>{pct(1 - effRates.wheelySharePct / 100)} удерживает сервис и отправляет работодателю автоматически — водителем не переводится</span>
-              <span>{formatCurrency(wheely.managerShare)}</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        <h3 className="text-gray-900 font-medium flex items-center gap-1.5">Доход по Яндекс <FieldHint text="Сумма, подлежащая переводу руководителю — водитель направляет её из своей части заработка по Яндекс." /></h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="text-gray-600 text-sm mb-1 block">Чаевые Wheely (+){hint7} <FieldHint text={hint7} />{hint8} <FieldHint text={hint8} /></label>      </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Общий доход Яндекс (₽)</label>
-            <input type="number" value={toInputValue(yandexGross)} placeholder="0" onChange={handleNumberInput(setYandexGross)}
-              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <FieldHint text="{База водителю: {formatCurrency(yandex.base)} ({pct(effRates.yandexSharePct / 100)})}" />
-          </div>
-          <div>
-            <label className="text-gray-600 text-sm mb-1 block">Чаевые Яндекс (−)</label>
-            <input type="number" value={toInputValue(yandexTips)} placeholder="0" onChange={handleNumberInput(setYandexTips)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Вычитается из заработка по Яндекс}" />
-          </div>
-          <div>
-            <label className="text-gray-600 text-sm mb-1 block">ЗСД (−)</label>
-            <input type="number" value={toInputValue(zsd)} placeholder="0" onChange={handleNumberInput(setZsd)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Вычитается из заработка по Яндекс и автоматически подтягивается в корректировки к выплатам}" />
-          </div>
-        </div>
-
-        {/* Наглядная раскладка (waterfall): как формируется чистый доход по Яндекс */}
-        <div className="bg-gray-50 rounded-xl p-4 border border-gray-200 space-y-2 text-sm">
-          <div className="flex justify-between items-center">
-            <span className="text-gray-600">База ({pct(effRates.yandexSharePct / 100)} от общего дохода)</span>
-            <span className="text-gray-900 font-medium">{formatCurrency(yandex.base)}</span>
-          </div>
-          {yandex.tips > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-red-300">
-              <span className="text-gray-600">− Чаевые</span>
-              <span className="text-red-600 font-medium">−{formatCurrency(yandex.tips)}</span>
-            </div>
-          )}
-          {yandex.zsd > 0 && (
-            <div className="flex justify-between items-center pl-3 border-l-2 border-red-300">
-              <span className="text-gray-600">− ЗСД</span>
-              <span className="text-red-600 font-medium">−{formatCurrency(yandex.zsd)}</span>
-            </div>
-          )}
-          <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-            <span className="text-blue-600 font-medium">Итого Яндекс (чистый)</span>
-            <span className={`font-bold ${yandex.net >= 0 ? 'text-gray-900' : 'text-red-600'}`}>{formatCurrency(yandex.net)}</span>
-          </div>
-          <div className="flex justify-between items-center pt-2 mt-1 border-t border-gray-200">
-            <span className="text-orange-600 font-medium">Подлежит переводу по Яндекс</span>
-            <span className="font-bold text-orange-600">{formatCurrency(yandex.managerRepayment)}</span>
-          </div>
-          
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        <h3 className="text-gray-900 font-medium flex items-center gap-1.5">Собственная аренда <FieldHint text="Сумма, подлежащая переводу руководителю — водитель направляет её из дохода по собственной аренде." /></h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="text-gray-600 text-sm mb-1 block">Сумма за аренду (₽)</label>
-            <input type="number" value={toInputValue(ownRentGross)} placeholder="0" onChange={handleNumberInput(setOwnRentGross)}
-              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <FieldHint text="{Водителю: {formatCurrency(ownRent.base)} ({pct(effRates.ownRentSharePct / 100)})}" />
-          </div>
-          <div>
-            <label className="text-gray-600 text-sm mb-1 block">ЗСД по аренде (−)</label>
-            <input type="number" value={toInputValue(zsdOwnRent)} placeholder="0" onChange={handleNumberInput(setZsdOwnRent)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Вычитается из суммы к выплате и автоматически подтягивается в корректировки к выплатам}" />
-          </div>
+            <label className="text-gray-600 text-sm mb-1 block">ЗСД (−){hint11} <FieldHint text={hint11} />{hint12} <FieldHint text={hint12} /></label>        </div>
         </div>
 
         {/* Раскладка по собственной аренде — по аналогии с Яндекс */}
@@ -615,22 +491,13 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
         <h3 className="text-gray-900 font-medium">Почасовая аренда</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Почасовая аренда (часы)</label>
-            <input type="number" value={toInputValue(hourlyRentHours)} placeholder="0" onChange={handleNumberInput(setHourlyRentHours)}
-              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
-            <FieldHint text="{Водителю: {formatCurrency(safe(hourlyRentHours) * hourlyRentRate(driverId ?? userId))} ({hourlyRentRate(driverId ?? userId)}₽/час)}" />
+            <label className="text-gray-600 text-sm mb-1 block">Почасовая аренда (часы){hint15} <FieldHint text={hint15} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — наличные (−)</label>
-            <input type="number" value={toInputValue(rentStationParkingCash)} placeholder="0" onChange={handleNumberInput(setRentStationParkingCash)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Из выплаты НЕ вычитается · автоматически подтягивается в «Компенсации (+)»}" />
+            <label className="text-gray-600 text-sm mb-1 block">Парковка вокзал — наличные (−){hint16} <FieldHint text={hint16} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Прочие расходы — безналичные (−)</label>
-            <input type="number" value={toInputValue(rentOtherExpensesNoncash)} placeholder="0" onChange={handleNumberInput(setRentOtherExpensesNoncash)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Из выплаты НЕ вычитаются · автоматически подтягиваются в «Расходы по расходной карте» (справочно)}" />
+            <label className="text-gray-600 text-sm mb-1 block">Прочие расходы — безналичные (−){hint17} <FieldHint text={hint17} /></label>
           </div>
         </div>
       </div>
@@ -649,34 +516,19 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Компенсации (+)</label>
-            <input type="number" value={toInputValue(manualComp)} placeholder={autoSober > 0 ? String(autoSober) : '0'} onChange={handleNumberInput(setManualComp)}
-              className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-300" min="0" step="0.01" />
-            <FieldHint text="{Прибавляются к сумме к выплате. Итого с автокомпенсациями: {formatCurrency(effectiveCompensations)} {autoSober > 0 && <> (включая трезвого водителя: +{formatCurrency(autoSober)})</>}}" />
+            <label className="text-gray-600 text-sm mb-1 block">Компенсации (+){hint18} <FieldHint text={hint18} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Бонусы (+)</label>
-            <input type="number" value={toInputValue(adjustmentBonuses)} placeholder="0" onChange={handleNumberInput(setAdjustmentBonuses)}
-              className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-300" min="0" step="0.01" />
-            <FieldHint text="{Прибавляются к итоговой сумме к выплате}" />
+            <label className="text-gray-600 text-sm mb-1 block">Бонусы (+){hint19} <FieldHint text={hint19} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Штрафы (−)</label>
-            <input type="number" value={toInputValue(fines)} placeholder="0" onChange={handleNumberInput(setFines)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Вычитаются из суммы к выплате}" />
+            <label className="text-gray-600 text-sm mb-1 block">Штрафы (−){hint20} <FieldHint text={hint20} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">ЗСД (−)</label>
-            <input type="number" value={toInputValue(zsdPayout)} placeholder={autoZsdTotal > 0 ? String(autoZsdTotal) : '0'} onChange={handleNumberInput(setZsdPayout)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Вычитается из суммы к выплате {zsdPayout === '' && autoZsdTotal > 0 && <> · автоматически подтянуто (ЗСД Яндекс + ЗСД аренда): {formatCurrency(autoZsdTotal)}</>} {zsdPayout !== '' && autoZsdTotal > 0 && <> · переопределено вручную (авто: {formatCurrency(autoZsdTotal)})</>}}" />
+            <label className="text-gray-600 text-sm mb-1 block">ЗСД (−){hint21} <FieldHint text={hint21} /></label>
           </div>
           <div>
-            <label className="text-gray-600 text-sm mb-1 block">Расходы по расходной карте (−)</label>
-            <input type="number" value={toInputValue(cardExpenses)} placeholder={autoCardExpenses > 0 ? String(autoCardExpenses) : '0'} onChange={handleNumberInput(setCardExpenses)}
-              className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
-            <FieldHint text="{Справочная графа: из итоговой суммы к выплате НЕ вычитается · автоподтяжка безналичных расходов (Wheely: Парковка вокзал — безналичные (−) + Почасовая аренда: Прочие расходы — безналичные (−)): {formatCurrency(autoCardExpenses)} {cardExpenses !== '' && autoCardExpenses > 0 && <> · переопределено вручную</>}}" />
+            <label className="text-gray-600 text-sm mb-1 block">Расходы по расходной карте (−){hint22} <FieldHint text={hint22} /></label>
           </div>
           <AttachmentsEditor attachments={attachments} reportId={report?.id} onChange={setAttachments} />
         </div>
