@@ -10,7 +10,12 @@ export interface PayoutInput {
   user_id?: string | number;      // водитель — для учёта его индивидуальных процентов
   wheelyGross: number;
   wheelyAgentFee: number;      // агентское вознаграждение (- из Wheely)
-  wheelyAirportParking: number; // парковка аэропорт (- из Wheely)
+  /** @deprecated Парковка аэропорт — в расчёте не участвует (принимается для совместимости вызовов). */
+  wheelyAirportParking?: number;
+  wheelyStationParkingCash?: number;     // Парковка вокзал — наличные (−): НЕ вычитается из Wheely,
+                                         // автоматически подтягивается в «Компенсации (+)» корректировок к выплатам
+  wheelyStationParkingNoncash?: number;  // Парковка вокзал — безналичные (−): НЕ вычитается из Wheely,
+                                         // входит в «Расходы по расходной карте» (справочно, из выплаты НЕ вычитаются)
   soberDriver?: number;        // трезвый водитель (- из Wheely, + в компенсации к выплате)
   wheelyTips?: number;         // чаевые Wheely (+ к итоговой сумме к выплате)
   yandexGross: number;
@@ -18,18 +23,24 @@ export interface PayoutInput {
   zsd: number;                 // ЗСД (- из заработка по Яндекс)
   ownRentGross: number;
   zsdOwnRent?: number;         // ЗСД по собственной аренде (- из суммы к выплате, автоподтягивается в корректировки)
+  rentStationParkingCash?: number; // Почасовая аренда: Парковка вокзал — наличные (−), из выплаты НЕ вычитается, автоподтягивается в «Компенсации (+)»
+  rentOtherExpensesNoncash?: number;  // Почасовая аренда: Прочие расходы — безналичные (−), автоподтягиваются в расходы по расходной карте (из выплаты НЕ вычитаются)
   hourlyRentHours: number;
   compensations: number;
   bonuses: number;             // бонусы Wheely (+ к уже вычтенным 30% водителя, не участвуют в 30/70)
   adjustmentBonuses?: number;  // бонусы в корректировках к выплатам (+ к итоговой сумме к выплате)
   fines: number;               // штрафы (- из суммы к выплате)
   zsdPayout: number;           // ЗСД (- из суммы к выплате, корректировки к выплатам)
+  cardExpenses?: number;       // Расходы по расходной карте (справочная графа корректировок к выплатам);
+                               // если переданы только исходные поля аренды — считается автоматически.
+                               // ВНИМАНИЕ: из итоговой суммы к выплате НЕ вычитается.
 }
 
 // Итоговая сумма к выплате водителю за неделю.
 // Единственный контракт — объект PayoutInput (см. also utils/wheely.toPayoutInput для нормализации «сырого» отчёта).
 export function calculateDriverPayout(p: PayoutInput): number {
-  // Сумма к выплате по Wheely: (общий − агентское − парковка − трезвый водитель) × 30% + бонусы.
+  // Сумма к выплате по Wheely: (общий − агентское − трезвый водитель) × 30% + бонусы.
+  // Парковка вокзал (наличные/безналичные) из заработка Wheely НЕ вычитается.
   // Бонусы прибавляются к уже вычтенным 30% водителя и НЕ участвуют в распределении 30/70.
   const sober = p.soberDriver ?? 0;
   const wheelyNet = getWheelyBreakdown({
@@ -37,6 +48,8 @@ export function calculateDriverPayout(p: PayoutInput): number {
     wheely_gross: p.wheelyGross,
     wheely_agent_fee: p.wheelyAgentFee,
     wheely_airport_parking: p.wheelyAirportParking,
+    wheely_station_parking_cash: p.wheelyStationParkingCash ?? 0,
+    wheely_station_parking_noncash: p.wheelyStationParkingNoncash ?? 0,
     sober_driver: sober,
     bonuses: p.bonuses,
   }).net;
@@ -53,14 +66,17 @@ export function calculateDriverPayout(p: PayoutInput): number {
 
   // Корректировки к выплатам:
   //   трезвый водитель автоматически попадает в компенсации (+);
+  //   парковка вокзал — наличные (−) [Wheely и почасовая аренда] автоматически подтягивается в компенсации (+);
   //   бонусы корректировок прибавляются к итоговой сумме к выплате (+);
   //   штрафы вычитаются из суммы к выплате;
-  //   ЗСД (из корректировок) также вычитается из суммы к выплате.
+  //   ЗСД (из корректировок) также вычитается из суммы к выплате;
+  //   РАСХОДЫ ПО РАСХОДНОЙ КАРТЕ — справочная графа: из итоговой суммы к выплате НЕ вычитаются.
   //   чаевые Wheely прибавляются напрямую к итоговой сумме к выплате.
   // Итог округляем до целых рублей (копейки — в большую или меньшую сторону).
   return roundRubles(
     wheelyNet + yandex.net + ownRentEarnings + hourlyRentEarnings
-    + p.compensations + sober + (p.wheelyTips ?? 0) + (p.adjustmentBonuses ?? 0) - p.fines - p.zsdPayout
+    + p.compensations + sober + num(p.wheelyStationParkingCash) + num(p.rentStationParkingCash)
+    + (p.wheelyTips ?? 0) + (p.adjustmentBonuses ?? 0) - p.fines - p.zsdPayout
   );
 }
 
@@ -71,6 +87,26 @@ export function effectiveZsdPayout(zsdYandex: number, zsdOwnRent: number, manual
     return Number(manualOverride);
   }
   return num(zsdYandex) + num(zsdOwnRent);
+}
+
+// ─── Расходы по расходной карте (блок «Корректировки к выплатам») ───
+// Автоматически подтягиваются безналичные расходы:
+//   • Парковка вокзал — безналичные (−) [блок «Доход по Wheely»]
+//   • Прочие расходы — безналичные (−) [блок «Почасовая аренда»]
+// (Парковка вокзал — наличные (−) [блок «Почасовая аренда»] сюда НЕ входит:
+//  она автоподтягивается в «Компенсации (+)».)
+// Если поле в корректировках не переопределено вручную, используется их сумма.
+// Графа справочная: из итоговой суммы к выплате НЕ вычитается.
+// Аналогично effectiveZsdPayout — единая точка правды для формы, расчёта и миграции.
+export function effectiveCardExpenses(
+  rentStationParkingNoncash: number,
+  rentOtherExpensesNoncash: number,
+  manualOverride?: number | '',
+): number {
+  if (manualOverride !== undefined && manualOverride !== '' && Number.isFinite(Number(manualOverride))) {
+    return Number(manualOverride);
+  }
+  return num(rentStationParkingNoncash) + num(rentOtherExpensesNoncash);
 }
 
 export function getWeekNumber(date: Date): number {

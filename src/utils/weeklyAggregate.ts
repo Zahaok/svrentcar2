@@ -6,7 +6,7 @@
 import { WeeklyReport } from '../types';
 import { getWeekNumber } from './calculations';
 import { calculateDriverPayout } from './calculations';
-import { effectiveZsdPayout } from './calculations';
+import { effectiveZsdPayout, effectiveCardExpenses } from './calculations';
 
 const num = (v: any): number => {
   const n = typeof v === 'number' ? v : Number(v);
@@ -18,6 +18,8 @@ const SUM_FIELDS = [
   'wheely_gross', 'wheely_agent_fee', 'wheely_airport_parking', 'sober_driver',
   'wheely_tips', 'yandex_gross', 'yandex_tips', 'zsd', 'own_rent_gross',
   'hourly_rent_hours', 'compensations', 'bonuses', 'fines',
+  'wheely_station_parking_cash', 'wheely_station_parking_noncash',
+  'rent_station_parking_cash', 'rent_other_expenses_noncash',
 ] as const;
 
 export interface WeekAggregate {
@@ -104,6 +106,15 @@ export function aggregateWeek(
     ? dailyReports.reduce((s, d) => s + num(d.zsdPayout), 0)
     : effectiveZsdPayout(sums.zsd, zsdOwnRentSum);
 
+  // Расходы по расходной карте: если хотя бы в одном дне было ручное значение — суммируем его,
+  // иначе — автоподтяжка безналичных расходов (парковка вокзал + прочие). Справочная графа:
+  // из итоговой суммы к выплате НЕ вычитается.
+  const hasManualCard = dailyReports.some(d => num((d as any).cardExpenses) > 0);
+  const cardExpenses = hasManualCard
+    ? dailyReports.reduce((s, d) => s + num((d as any).cardExpenses), 0)
+    : sums.wheely_station_parking_noncash
+      + effectiveCardExpenses(0, sums.rent_other_expenses_noncash);
+
   // Комментарий: объединение непустых комментариев дней с указанием даты
   const commentParts = dailyReports
     .filter(d => (d.comment ?? '').trim() !== '')
@@ -114,6 +125,8 @@ export function aggregateWeek(
     wheelyGross: sums.wheely_gross,
     wheelyAgentFee: sums.wheely_agent_fee,
     wheelyAirportParking: sums.wheely_airport_parking,
+    wheelyStationParkingCash: sums.wheely_station_parking_cash,
+    wheelyStationParkingNoncash: sums.wheely_station_parking_noncash,
     soberDriver: sums.sober_driver,
     wheelyTips: sums.wheely_tips,
     yandexGross: sums.yandex_gross,
@@ -121,12 +134,15 @@ export function aggregateWeek(
     zsd: sums.zsd,
     ownRentGross: sums.own_rent_gross,
     zsdOwnRent: zsdOwnRentSum,
+    rentStationParkingCash: sums.rent_station_parking_cash,
+    rentOtherExpensesNoncash: sums.rent_other_expenses_noncash,
     hourlyRentHours: sums.hourly_rent_hours,
     compensations: sums.compensations,
     bonuses: sums.bonuses,
     adjustmentBonuses: adjustmentBonusesSum,
     fines: sums.fines,
     zsdPayout,
+    cardExpenses,
   });
 
   // Если в самих дневных отчётах уже посчитаны итоги — сверяемся с их суммой
@@ -147,6 +163,10 @@ export function aggregateWeek(
     wheely_gross: Math.round(sums.wheely_gross * 100) / 100,
     wheely_agent_fee: Math.round(sums.wheely_agent_fee * 100) / 100,
     wheely_airport_parking: Math.round(sums.wheely_airport_parking * 100) / 100,
+    wheely_station_parking_cash: Math.round(sums.wheely_station_parking_cash * 100) / 100,
+    wheely_station_parking_noncash: Math.round(sums.wheely_station_parking_noncash * 100) / 100,
+    rent_station_parking_cash: Math.round(sums.rent_station_parking_cash * 100) / 100,
+    rent_other_expenses_noncash: Math.round(sums.rent_other_expenses_noncash * 100) / 100,
     sober_driver: Math.round(sums.sober_driver * 100) / 100,
     wheely_tips: Math.round(sums.wheely_tips * 100) / 100,
     yandex_gross: Math.round(sums.yandex_gross * 100) / 100,
@@ -160,6 +180,7 @@ export function aggregateWeek(
     adjustmentBonuses: Math.round(adjustmentBonusesSum * 100) / 100,
     fines: Math.round(sums.fines * 100) / 100,
     zsdPayout: Math.round(zsdPayout * 100) / 100,
+    cardExpenses: Math.round(cardExpenses * 100) / 100,
     total_driver_payout: Math.round(total),
     rates_applied: true,
     comment: commentParts.join('\n') || undefined,
