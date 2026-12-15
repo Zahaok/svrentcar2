@@ -350,7 +350,12 @@ function route_reports(string $method, string $path): void
             $set = [];
             $execParams = [];
             $changes = [];
-            foreach (array_merge(report_fields(), [$adjCol]) as $f) {
+            // Список колонок для сравнения/записи без дублей: при weekly_reports
+            // $adjCol совпадает с 'adjustment_bonuses' из report_fields(), и без
+            // array_unique поле попадало в SET дважды — UPDATE падал с
+            // «SQLSTATE[HY093]: Invalid parameter number» (редактирование отчёта было невозможным).
+            $updateFields = array_values(array_unique(array_merge(report_fields(), [$adjCol])));
+            foreach ($updateFields as $f) {
                 if ($f === 'adjustment_bonuses' && $adjCol !== 'adjustment_bonuses') continue; // уже обработано как adjustmentBonuses
                 $old = $report[$f] ?? null;
                 $new = $data[$f] ?? null;
