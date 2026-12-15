@@ -84,7 +84,7 @@ function route_report_attachments(string $method, string $path): void
     $sub      = rtrim($m[2] ?? '', '/');
 
     $user = require_auth();
-    $report = Db::one('SELECT * FROM weekly_reports WHERE id = ?', [$reportId]);
+    $report = Db::one('SELECT * FROM reports WHERE id = ?', [$reportId]);
     if (!$report) notfound('Отчёт не найден');
     assert_can_manage_attachments($user, $report);
 

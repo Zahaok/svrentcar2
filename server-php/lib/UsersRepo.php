@@ -68,7 +68,7 @@ class UsersRepo
     public static function remove(int $id): void
     {
         Db::run('DELETE FROM auth_tokens WHERE user_id = ?', [$id]);
-        Db::run('DELETE FROM weekly_reports WHERE user_id = ?', [$id]);
+        Db::run('DELETE FROM reports WHERE user_id = ?', [$id]);
         Db::run('DELETE FROM report_edit_logs WHERE changed_by_user_id = ?', [$id]);
         Db::run('DELETE FROM users WHERE id = ?', [$id]);
     }

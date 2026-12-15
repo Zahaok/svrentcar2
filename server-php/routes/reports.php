@@ -19,6 +19,20 @@ const REPORT_NUMERIC_FIELDS = [
     'bonuses', 'adjustment_bonuses', 'fines', 'zsd_payout', 'card_expenses', 'fuel_card_expenses', 'total_driver_payout',
 ];
 const REPORT_TEXT_FIELDS = ['grnz', 'car', 'comment'];
+// Колонки таблицы reports, отличные от имён полей API (snake_case из REPORT_*_FIELDS):
+// корректировки к выплатам хранятся в camelCase-колонках схемы reports.
+const REPORT_COLUMN_ALIASES = [
+    'adjustment_bonuses' => 'adjustmentBonuses',
+    'zsd_payout'         => 'zsdPayout',
+    'card_expenses'      => 'cardExpenses',
+    'fuel_card_expenses' => 'fuelCardExpenses',
+];
+
+// Имя колонки таблицы reports для поля API
+function report_col(string $f): string
+{
+    return REPORT_COLUMN_ALIASES[$f] ?? $f;
+}
 // Период отчёта: weekly (год + ISO-неделя) или daily (год + месяц + день).
 // Логика расчёта для обоих типов одна и та же — различается только задание периода.
 const REPORT_PERIODS = ['weekly', 'daily'];
@@ -77,9 +91,10 @@ function period_key(array $data): string
 
 function period_exists(int $userId, array $data, ?int $excludeId = null): bool
 {
+    $tbl = reports_table();
     $sql = $data['period'] === 'daily'
-        ? 'SELECT id FROM weekly_reports WHERE user_id = ? AND period = \'daily\' AND year = ? AND month = ? AND day = ?'
-        : 'SELECT id FROM weekly_reports WHERE user_id = ? AND period = \'weekly\' AND year = ? AND week_number = ?';
+        ? "SELECT id FROM $tbl WHERE user_id = ? AND period = 'daily' AND year = ? AND month = ? AND day = ?"
+        : "SELECT id FROM $tbl WHERE user_id = ? AND period = 'weekly' AND year = ? AND week_number = ?";
     $params = $data['period'] === 'daily'
         ? [$userId, $data['year'], $data['month'], $data['day']]
         : [$userId, $data['year'], $data['week_number']];
@@ -99,49 +114,36 @@ function can_view(array $user, array $report): bool
 
 // ─── REST API /api/reports: таблица-источник и общие хелперы ────────────────
 
-// Основная таблица отчётов: эталонная weekly_reports; если её нет (развёртывание
-// по схеме с таблицей reports) — используем reports.
+// Основная таблица отчётов — строго reports (схема database/schema.mysql.sql).
+// Автоопределение weekly_reports убрано: при наличии обеих таблиц в БД оно
+// выбирало weekly_reports, и INSERT/UPDATE падали с «Unknown column 'rates_applied'».
 function reports_table(): string
 {
-    static $table = null;
-    if ($table !== null) return $table;
-    try {
-        $row = Db::one("SHOW TABLES LIKE 'weekly_reports'");
-        $table = $row ? 'weekly_reports' : 'reports';
-    } catch (Throwable $e) {
-        error_log('[svdrivers-php] reports_table: ' . $e->getMessage());
-        $table = 'weekly_reports';
-    }
-    return $table;
+    return 'reports';
 }
 
-// Колонка корректирующих бонусов: adjustment_bonuses (weekly_reports) / adjustmentBonuses (reports)
-function report_adjustment_col(): string
-{
-    return reports_table() === 'reports' ? 'adjustmentBonuses' : 'adjustment_bonuses';
-}
-
-// Принятые поля отчёта с карты API-имён (camelCase из формы) на колонки таблицы.
-// Для weekly_reports — snake_case, для reports — имя колонки как в схеме (adjustmentBonuses и т.д.)
+// Принятые поля отчёта с карты API-имён (camelCase из формы) на колонки таблицы reports.
 function report_body_aliases(): array
 {
-    $isApi = reports_table() === 'reports';
     return [
-        'adjustmentBonuses' => $isApi ? 'adjustmentBonuses' : 'adjustment_bonuses',
-        'zsdPayout'         => $isApi ? 'zsdPayout'         : 'zsd_payout',
-        'cardExpenses'      => $isApi ? 'cardExpenses'      : 'card_expenses',
+        'adjustmentBonuses' => 'adjustmentBonuses',
+        'zsdPayout'         => 'zsdPayout',
+        'cardExpenses'      => 'cardExpenses',
         // Заправка по расходной карте (справочная графа корректировок к выплатам)
-        'fuelCardExpenses'  => $isApi ? 'fuelCardExpenses'  : 'fuel_card_expenses',
+        'fuelCardExpenses'  => 'fuelCardExpenses',
     ];
 }
 
+// Нормализация данных отчёта в колонки таблицы reports:
+// поля API (snake_case) переименовываются в camelCase-колонки корректировок схемы reports.
 function normalize_report_api(array $b): array
 {
     $out = normalize_report($b);
-    $adjCol = report_adjustment_col();
-    if ($adjCol !== 'adjustment_bonuses') {
-        $out[$adjCol] = $out['adjustment_bonuses'];
-        unset($out['adjustment_bonuses']);
+    foreach (REPORT_COLUMN_ALIASES as $field => $col) {
+        if ($field !== $col && array_key_exists($field, $out)) {
+            $out[$col] = $out[$field];
+            unset($out[$field]);
+        }
     }
     return $out;
 }
@@ -335,11 +337,14 @@ function route_reports(string $method, string $path): void
                 bad('Еженедельные отчёты доступны только для чтения: измените дневные отчёты нужной недели');
             }
             $b = body();
-            $adjCol = report_adjustment_col();
+            $cols = array_values(array_unique(array_merge(
+                array_map('report_col', report_fields()),
+                ['adjustmentBonuses']
+            )));
 
-            // Поля, принимаемые из тела запроса: snake_case колонок + алиасы camelCase из формы
+            // Поля, принимаемые из тела запроса: колонки таблицы reports + алиасы camelCase из формы
             $incoming = [];
-            foreach (array_merge(report_fields(), [$adjCol]) as $f) {
+            foreach ($cols as $f) {
                 if (array_key_exists($f, $b)) $incoming[$f] = $b[$f];
             }
             foreach (report_body_aliases() as $camel => $col) {
@@ -351,20 +356,14 @@ function route_reports(string $method, string $path): void
             $data = normalize_report_api(array_merge($report, [
                 // из тела запроса берём только известные поля (+ поля периода)
                 ...array_intersect_key($incoming, array_flip(array_merge(
-                    report_fields(), [$adjCol], ['year', 'week_number', 'period', 'month', 'day'],
+                    $cols, ['year', 'week_number', 'period', 'month', 'day'],
                 ))),
             ]));
 
             $set = [];
             $execParams = [];
             $changes = [];
-            // Список колонок для сравнения/записи без дублей: при weekly_reports
-            // $adjCol совпадает с 'adjustment_bonuses' из report_fields(), и без
-            // array_unique поле попадало в SET дважды — UPDATE падал с
-            // «SQLSTATE[HY093]: Invalid parameter number» (редактирование отчёта было невозможным).
-            $updateFields = array_values(array_unique(array_merge(report_fields(), [$adjCol])));
-            foreach ($updateFields as $f) {
-                if ($f === 'adjustment_bonuses' && $adjCol !== 'adjustment_bonuses') continue; // уже обработано как adjustmentBonuses
+            foreach ($cols as $f) {
                 $old = $report[$f] ?? null;
                 $new = $data[$f] ?? null;
                 $changed = $new === null ? $old !== null : (string)$new !== (string)($old ?? '');
@@ -403,9 +402,10 @@ function route_reports(string $method, string $path): void
                 }
             }
 
-            // менеджер/админ редактирует отчёт — помечаем и пишем аудит-лог по каждому полю
-            if (array_key_exists('edited_by_admin', $report)) {
-                $set[] = 'edited_by_admin = 1';
+            // менеджер/админ редактирует отчёт — помечаем (флаг пишется с плейсхолдером:
+            // «edited_by_admin = 1» + лишний параметр ломал PDO с HY093 Invalid parameter number)
+            if ($user['role'] !== 'driver' && in_array('edited_by_admin', $cols, true)) {
+                $set[] = 'edited_by_admin = ?';
                 $execParams[] = 1;
             }
 

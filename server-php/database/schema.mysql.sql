@@ -43,9 +43,10 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
 ) ENGINE=InnoDB;
 
 -- Отчёты водителей: недельные и дневные (одна таблица, одна логика расчёта).
--- Период задаётся колонками period/week_number/month/day:
---   period='weekly' -> год + ISO-неделя (month=day=0);
---   period='daily'  -> год + месяц + день (week_number=0).
+-- ВНИМАНИЕ: устаревшая таблица — сервер PHP работает строго с таблицей reports
+-- (см. server-php/routes/reports.php: reports_table() === 'reports').
+-- Оставлена только для чтения исторических данных предыдущих развёртываний;
+-- новые записи сюда не пишутся.
 CREATE TABLE IF NOT EXISTS weekly_reports (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
@@ -121,10 +122,9 @@ CREATE TABLE IF NOT EXISTS report_attachments (
   INDEX idx_attachments_report (report_id)
 ) ENGINE=InnoDB;
 
--- Отчёты (REST API /api/reports): каноническая таблица отчётов со всеми полями
--- отчётной формы. Совместима с weekly_reports по имени — при наличии weekly_reports
--- сервер использует её; эта таблица создаётся для развёртываний «с нуля» и гарантирует
--- наличие всех колонок (user_id, period, year, week_number, month, day, …, rates_applied).
+-- Отчёты (REST API /api/reports): КАНОНИЧЕСКАЯ таблица отчётов со всеми полями
+-- отчётной формы. Сервер PHP работает строго с этой таблицей
+-- (reports_table() возвращает 'reports'; устаревшая weekly_reports не используется).
 CREATE TABLE IF NOT EXISTS reports (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
@@ -133,6 +133,9 @@ CREATE TABLE IF NOT EXISTS reports (
   week_number TINYINT NOT NULL DEFAULT 0,
   month TINYINT NOT NULL DEFAULT 0,
   day TINYINT NOT NULL DEFAULT 0,
+  -- служебные поля (совместимость колонок с PUT /api/reports/{id})
+  edited_by_admin TINYINT(1) NOT NULL DEFAULT 0,
+  rent_station_parking_noncash DECIMAL(12,2) NOT NULL DEFAULT 0, -- (устарело, оставлено для совместимости)
   wheely_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
   wheely_agent_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
   wheely_airport_parking DECIMAL(12,2) NOT NULL DEFAULT 0,
