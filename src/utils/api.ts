@@ -120,6 +120,21 @@ export const api = {
 
   outbox: () => get<{ mails: Array<{ to: string; subject: string; text: string }> }>('/api/dev/outbox'),
 
+  // ─── Отчёты (REST API /api/reports, см. server-php/routes/reports.php) ───
+  // listReports возвращает все отчёты (для driver — только свои) вместе с логами
+  // редактирования и вложениями (поле attachments у каждого отчёта).
+  listReports: <T = any>() =>
+    get<{ reports: T[]; editLogs: any[] }>('/api/reports'),
+
+  createReport: <T = any>(data: Record<string, unknown>) =>
+    post<{ report: T }>('/api/reports', data),
+
+  updateReport: <T = any>(id: string | number, data: Record<string, unknown>) =>
+    put<{ report: T; logs: any[] }>(`/api/reports/${id}`, data),
+
+  deleteReport: (id: string | number) =>
+    del<{ ok: boolean }>(`/api/reports/${id}`),
+
   // ─── Вложения к отчётам (хранятся на сервере: метаданные в MySQL report_attachments,
   //     файлы на диске в data/attachments/<report_id>/; base64 в localStorage не сохраняется) ───
   listAttachments: (reportId: string | number) =>

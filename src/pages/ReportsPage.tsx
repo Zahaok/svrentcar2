@@ -152,11 +152,13 @@ interface ReportFormProps {
   periodKind: PeriodKind;
   readOnly?: boolean;     // недельные отчёты — только чтение (формируются из дневных)
   allReports?: WeeklyReport[]; // все отчёты (для агрегации дневных в недельный read-only)
-  onSave: (data: any) => void;
+  onSave: (data: any) => void | Promise<void>;
   onCancel: () => void;
+  // true, пока идёт сохранение отчёта на сервер (POST/PUT /api/reports) — кнопка блокируется
+  saving?: boolean;
 }
 
-function ReportForm({ report, userId, driverId, periodKind, readOnly = false, allReports = [], onSave, onCancel }: ReportFormProps) {
+function ReportForm({ report, userId, driverId, periodKind, readOnly = false, allReports = [], onSave, onCancel, saving = false }: ReportFormProps) {
   // Процентами управляет администратор: глобальные настройки либо индивидуальные проценты водителя.
   const effRates = effectiveDriverRates(driverId ?? userId);
   const currentYear = new Date().getFullYear();
@@ -324,9 +326,13 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       yandex_tips: safe(yandexTips),
       zsd: safe(zsd),
       own_rent_gross: safe(ownRentGross),
+      zsd_own_rent: safe(zsdOwnRent), // ЗСД по собственной аренде (ранее терялся при сохранении)
       hourly_rent_hours: safe(hourlyRentHours),
       compensations: effectiveCompensations, // вручную + трезвый водитель (автокомпенсация)
       bonuses: safe(bonuses),
+      adjustmentBonuses: safe(adjustmentBonuses), // бонусы в корректировках к выплатам
+      grnz: grnz.trim(),               // ГРНЗ (государственный регистрационный знак)
+      mileage: safe(mileage),          // пробег ТС за период
       fines: safe(fines),
       zsdPayout: effZsdPayout, // вручную или автоподтянуто из ЗСД по Яндекс
       cardExpenses: effCardExpenses, // вручную или автоитог безналичных расходов (парковка вокзал + прочие)
@@ -725,10 +731,11 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       </div>
 
       <div className="flex gap-3">
-        <button type="submit" className="flex-1 py-3 bg-amber-500 hover:bg-amber-600 text-white font-semibold rounded-xl transition-all">
-          {report ? 'Сохранить изменения' : 'Создать отчёт'}
+        <button type="submit" disabled={saving}
+          className={`flex-1 py-3 font-semibold rounded-xl transition-all ${saving ? 'bg-amber-300 text-white/80 cursor-wait' : 'bg-amber-500 hover:bg-amber-600 text-white'}`}>
+          {saving ? 'Сохранение…' : (report ? 'Сохранить изменения' : 'Создать отчёт')}
         </button>
-        <button type="button" onClick={onCancel} className="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-900 rounded-xl transition-all">
+        <button type="button" onClick={onCancel} disabled={saving} className="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-900 rounded-xl transition-all disabled:opacity-50">
           Отмена
         </button>
       </div>
@@ -1077,6 +1084,8 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
   // Детальный просмотр отчёта (доступен руководителю и админу — «провалиться» в отчёт)
   const [viewingReport, setViewingReport] = useState<WeeklyReport | null>(null);
   const [error, setError] = useState('');
+  // true на время запроса к API (POST/PUT /api/reports) — блокирует кнопку сохранения
+  const [saving, setSaving] = useState(false);
   // Быстрое добавление вложений к существующему дневному отчёту (видно всем,
   // кто видит отчёт; удаление — только у автора-водителя, руководителя и админа)
   const [attError, setAttError] = useState<{ id: string; msg: string } | null>(null);
@@ -1105,7 +1114,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
     return [...filtered].sort(comparePeriodsDesc);
   }, [reports, user, selectedDriver, periodKind]);
 
-  const handleSave = (data: any) => {
+  const handleSave = async (data: any) => {
     setError('');
     // Недельные отчёты только для чтения — создаются/меняются автоматически из дневных
     if (!isDaily) {
@@ -1118,16 +1127,28 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
         setError('Водители не могут редактировать отчёты');
         return;
       }
-      updateReport(editingReport.id, data, user!.id);
-      setEditingReport(null);
+      setSaving(true);
+      try {
+        await updateReport(editingReport.id, data, user!.id);
+        setEditingReport(null);
+        setShowForm(false);
+      } finally {
+        setSaving(false);
+      }
     } else {
-      const result = addReport(data);
+      setSaving(true);
+      let result: { success: boolean; error?: string };
+      try {
+        result = await addReport(data);
+      } finally {
+        setSaving(false);
+      }
       if (!result.success) {
         setError(result.error || 'Ошибка');
         return;
       }
+      setShowForm(false);
     }
-    setShowForm(false);
   };
 
   const handleExportExcel = () => {
@@ -1255,6 +1276,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
           driverId={editingReport?.user_id ?? (formDriverId || user?.id)}
           periodKind={periodKind}
           onSave={handleSave}
+          saving={saving}
           onCancel={() => { setShowForm(false); setEditingReport(null); }}
         />
       </div>
