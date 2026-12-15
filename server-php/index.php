@@ -123,13 +123,34 @@ try {
         // Индивидуальные проценты водителей (карта user_id -> rates) — только администратор.
         route_users($method, '/driver-rates');
     } elseif ($path === '/reports' || str_starts_with($path, '/reports/')) {
+        // REST API отчётов: GET /api/reports ({ reports[] c attachments, editLogs[] }),
+        // POST /api/reports ({ report }), PUT /api/reports/{id} (manager/admin:
+        // { report, logs } + запись в report_edit_logs), DELETE /api/reports/{id} (admin: { ok }).
         // Вложения хранятся на сервере (БД + диск) — отдельный маршрутизатор.
         // Путь передаётся как после '/reports', так и route_reports распознаёт только '/{id}...';
         // подмаршрут '/{id}/attachments*' обрабатывает route_report_attachments.
-        if (preg_match('#^/\d+/attachments(/|$)#', substr($path, strlen('/reports')))) {
-            route_report_attachments($method, substr($path, strlen('/reports')));
+        $sub = substr($path, strlen('/reports'));
+        if (preg_match('#^/\d+/attachments(/|$)#', $sub)) {
+            route_report_attachments($method, $sub);
         }
-        route_reports($method, substr($path, strlen('/reports')));
+        // Резервный маршрут из JSON-тела (поле "path" для IIS, где QUERY_STRING теряется):
+        // GET /api/reports с фильтрами userId/year/period в теле
+        if ($sub === '' && $method === 'GET') {
+            $bodyPath = null;
+            $raw = $GLOBALS['SVDRIVERS_RAW_BODY'] ?? (file_get_contents('php://input') ?: null);
+            if (is_string($raw) && $raw !== '') {
+                $GLOBALS['SVDRIVERS_RAW_BODY'] = $raw;
+                $data = json_decode($raw, true);
+                if (is_array($data) && isset($data['path']) && is_string($data['path'])) {
+                    $bodyPath = api_path_from($data['path']);
+                }
+            }
+            if ($bodyPath !== null && !str_contains($bodyPath, '?')) {
+                parse_str((string)parse_url($data['path'], PHP_URL_QUERY), $q);
+                if (is_array($q) && $q !== []) $_GET = array_merge($_GET, $q);
+            }
+        }
+        route_reports($method, $sub);
     } elseif ($path === '/dev/outbox' && $method === 'GET') {
         // Статистика outbox — только локальная разработка (SMTP не настроен), доступ админу
         $user = require_auth();

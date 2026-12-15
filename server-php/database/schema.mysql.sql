@@ -120,6 +120,70 @@ CREATE TABLE IF NOT EXISTS report_attachments (
   INDEX idx_attachments_report (report_id)
 ) ENGINE=InnoDB;
 
+-- Отчёты (REST API /api/reports): каноническая таблица отчётов со всеми полями
+-- отчётной формы. Совместима с weekly_reports по имени — при наличии weekly_reports
+-- сервер использует её; эта таблица создаётся для развёртываний «с нуля» и гарантирует
+-- наличие всех колонок (user_id, period, year, week_number, month, day, …, rates_applied).
+CREATE TABLE IF NOT EXISTS reports (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  period ENUM('weekly','daily') NOT NULL DEFAULT 'weekly',
+  year SMALLINT NOT NULL,
+  week_number TINYINT NOT NULL DEFAULT 0,
+  month TINYINT NOT NULL DEFAULT 0,
+  day TINYINT NOT NULL DEFAULT 0,
+  wheely_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
+  wheely_agent_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
+  wheely_airport_parking DECIMAL(12,2) NOT NULL DEFAULT 0,
+  wheely_station_parking_cash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  wheely_station_parking_noncash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  rent_station_parking_cash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  rent_other_expenses_noncash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  sober_driver DECIMAL(12,2) NOT NULL DEFAULT 0,
+  wheely_tips DECIMAL(12,2) NOT NULL DEFAULT 0,
+  yandex_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
+  yandex_tips DECIMAL(12,2) NOT NULL DEFAULT 0,
+  zsd DECIMAL(12,2) NOT NULL DEFAULT 0,
+  own_rent_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
+  zsd_own_rent DECIMAL(12,2) NOT NULL DEFAULT 0,
+  hourly_rent_hours DECIMAL(8,2) NOT NULL DEFAULT 0,
+  compensations DECIMAL(12,2) NOT NULL DEFAULT 0,
+  bonuses DECIMAL(12,2) NOT NULL DEFAULT 0,
+  adjustmentBonuses DECIMAL(12,2) NOT NULL DEFAULT 0,   -- корректирующие бонусы (adjustment_bonuses в weekly_reports)
+  fines DECIMAL(12,2) NOT NULL DEFAULT 0,
+  zsdPayout DECIMAL(12,2) NOT NULL DEFAULT 0,           -- ЗСД к выплате (zsd_payout в weekly_reports)
+  cardExpenses DECIMAL(12,2) NOT NULL DEFAULT 0,        -- расходы по расходной карте (card_expenses)
+  grnz VARCHAR(32) NULL,
+  mileage DECIMAL(12,2) NOT NULL DEFAULT 0,
+  car VARCHAR(191) NULL,
+  comment TEXT NULL,
+  total_driver_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
+  rates_applied JSON NULL,                              -- проценты/ставки, применённые при расчёте
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_reports_user_period (user_id, period, year, week_number, month, day),
+  CONSTRAINT fk_api_reports_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_reports_user_year (user_id, year),
+  INDEX idx_reports_year_week (year, week_number),
+  INDEX idx_api_reports_period (period, year, month, day)
+) ENGINE=InnoDB;
+
+-- Аудит-лог изменений отчётов API-таблицы reports (в основной схеме аудит ведётся
+-- в таблице report_edit_logs с FK на weekly_reports; здесь — зеркало для reports)
+CREATE TABLE IF NOT EXISTS report_edit_logs_api (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  report_id INT NOT NULL,
+  changed_by_user_id INT NOT NULL,
+  field_name VARCHAR(64) NOT NULL,
+  old_value TEXT,
+  new_value TEXT,
+  changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_apilogs_report FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE,
+  CONSTRAINT fk_apilogs_user FOREIGN KEY (changed_by_user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_api_logs_report (report_id),
+  INDEX idx_api_logs_changed_at (changed_at)
+) ENGINE=InnoDB;
+
 -- Демо-аккаунты создаются сидом: php server-php/database/seed.php
 -- (пароли: Admin2026! / Manager2026! / Driver2026!)
 

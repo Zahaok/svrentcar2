@@ -97,38 +97,164 @@ function can_view(array $user, array $report): bool
     return in_array($user['role'], ['manager', 'admin'], true) || (int)$report['user_id'] === (int)$user['id'];
 }
 
+// ─── REST API /api/reports: таблица-источник и общие хелперы ────────────────
+
+// Основная таблица отчётов: эталонная weekly_reports; если её нет (развёртывание
+// по схеме с таблицей reports) — используем reports.
+function reports_table(): string
+{
+    static $table = null;
+    if ($table !== null) return $table;
+    try {
+        $row = Db::one("SHOW TABLES LIKE 'weekly_reports'");
+        $table = $row ? 'weekly_reports' : 'reports';
+    } catch (Throwable $e) {
+        error_log('[svdrivers-php] reports_table: ' . $e->getMessage());
+        $table = 'weekly_reports';
+    }
+    return $table;
+}
+
+// Колонка корректирующих бонусов: adjustment_bonuses (weekly_reports) / adjustmentBonuses (reports)
+function report_adjustment_col(): string
+{
+    return reports_table() === 'reports' ? 'adjustmentBonuses' : 'adjustment_bonuses';
+}
+
+// Принятые поля отчёта с карты API-имён (camelCase из формы) на колонки таблицы.
+// Для weekly_reports — snake_case, для reports — имя колонки как в схеме (adjustmentBonuses и т.д.)
+function report_body_aliases(): array
+{
+    $isApi = reports_table() === 'reports';
+    return [
+        'adjustmentBonuses' => $isApi ? 'adjustmentBonuses' : 'adjustment_bonuses',
+        'zsdPayout'         => $isApi ? 'zsdPayout'         : 'zsd_payout',
+        'cardExpenses'      => $isApi ? 'cardExpenses'      : 'card_expenses',
+    ];
+}
+
+function normalize_report_api(array $b): array
+{
+    $out = normalize_report($b);
+    $adjCol = report_adjustment_col();
+    if ($adjCol !== 'adjustment_bonuses') {
+        $out[$adjCol] = $out['adjustment_bonuses'];
+        unset($out['adjustment_bonuses']);
+    }
+    return $out;
+}
+
+// Вложения отчёта (из report_attachments) -> DTO-массив для поля attachments
+function report_attachments_dto(int $reportId): array
+{
+    try {
+        $rows = Db::all(
+            'SELECT id, name, mime, size, created_at FROM report_attachments WHERE report_id = ? ORDER BY created_at ASC, id ASC',
+            [$reportId]
+        );
+    } catch (Throwable $e) {
+        return [];
+    }
+    return array_map(fn($r) => [
+        'id'       => $r['id'],
+        'name'     => $r['name'],
+        'mime'     => $r['mime'],
+        'size'     => (int)$r['size'],
+        'added_at' => $r['created_at'],
+    ], $rows);
+}
+
+function attach_report_attachments(array &$report): void
+{
+    $report['attachments'] = report_attachments_dto((int)$report['id']);
+}
+
+// PUT /api/reports/{id}: нормализация значения поля для сравнения/записи
+function report_field_value(string $f, mixed $v): mixed
+{
+    if (in_array($f, REPORT_TEXT_FIELDS, true)) {
+        return ($v === null || $v === '') ? null : mb_substr(trim((string)$v), 0, 500);
+    }
+    if ($v === null || $v === '') return 0;
+    if (!is_numeric($v)) bad("Поле '$f' должно быть числом");
+    return round((float)$v, 2);
+}
+
+// SELECT-запрос с фильтрами списка отчётов (query: userId / year / period).
+// Путь после '/api' мог не сохраниться при rewrite в IIS — тогда фильтры
+// приходят в JSON-теле (резервное поле "path" обрабатывает index.php/body()).
+function reports_list_query(array $user): array
+{
+    $get = $_GET;
+    if (($user['role'] ?? '') !== 'driver') {
+        $b = body(true); // кэш php://input из index.php; GET без тела => []
+        if ($b !== []) {
+            foreach (['userId', 'year', 'period'] as $k) {
+                if (empty($get[$k]) && isset($b[$k])) $get[$k] = $b[$k];
+            }
+        }
+    }
+    return $get;
+}
+
 function route_reports(string $method, string $path): void
 {
     $user = require_auth();
+    $tbl = reports_table();
 
-    // GET /api/reports?userId=&year=&period=weekly|daily — список отчётов
+    // GET /api/reports?userId=&year=&period=weekly|daily — список отчётов + аудит-логи.
+    // driver — только свои (фильтр по user_id), manager/admin — все.
+    // К каждому отчёту прикрепляется массив attachments из report_attachments.
     if ($path === '' && $method === 'GET') {
+        $q = reports_list_query($user);
         $where = [];
         $params = [];
         if ($user['role'] === 'driver') {
             $where[] = 'r.user_id = ?';
             $params[] = (int)$user['id'];
-        } elseif (!empty($_GET['userId'])) {
+        } elseif (!empty($q['userId'])) {
             $where[] = 'r.user_id = ?';
-            $params[] = (int)$_GET['userId'];
+            $params[] = (int)$q['userId'];
         }
-        if (!empty($_GET['year'])) {
+        if (!empty($q['year'])) {
             $where[] = 'r.year = ?';
-            $params[] = (int)$_GET['year'];
+            $params[] = (int)$q['year'];
         }
-        if (!empty($_GET['period']) && in_array($_GET['period'], REPORT_PERIODS, true)) {
+        if (!empty($q['period']) && in_array($q['period'], REPORT_PERIODS, true)) {
             $where[] = 'r.period = ?';
-            $params[] = $_GET['period'];
+            $params[] = $q['period'];
         }
-        $sql = 'SELECT r.*, u.username FROM weekly_reports r JOIN users u ON u.id = r.user_id';
+        $sql = "SELECT r.*, u.username FROM $tbl r JOIN users u ON u.id = r.user_id";
         if ($where) $sql .= ' WHERE ' . implode(' AND ', $where);
         $sql .= ' ORDER BY r.year DESC, r.period ASC, r.week_number DESC, r.month DESC, r.day DESC';
-        json_out(200, ['reports' => Db::all($sql, $params)]);
+        $reports = Db::all($sql, $params);
+        foreach ($reports as &$rep) {
+            attach_report_attachments($rep);
+        }
+        unset($rep);
+
+        // Аудит-лог изменений (manager/admin) — по всем отчётам или по своим (driver)
+        $editLogs = [];
+        if ($reports) {
+            $ids = array_map(fn($r) => (int)$r['id'], $reports);
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            try {
+                $editLogs = Db::all(
+                    "SELECT l.*, u.username AS changed_by FROM report_edit_logs l
+                     JOIN users u ON u.id = l.changed_by_user_id
+                     WHERE l.report_id IN ($ph)
+                     ORDER BY l.changed_at DESC, l.id DESC",
+                    $ids
+                );
+            } catch (Throwable $e) {
+                $editLogs = []; // в старых базах лог может отсутствовать
+            }
+        }
+        json_out(200, ['reports' => $reports, 'editLogs' => $editLogs]);
     }
 
     // POST /api/reports — создание (водитель — только свой; менеджер/админ — любой userId).
-    // Недельные отчёты создаются только автоматически из дневных (агрегация на клиенте),
-    // ручное создание недельного отчёта запрещено.
+    // Возвращает { "report": <созданная запись из БД> }.
     if ($path === '' && $method === 'POST') {
         $b = body();
         if (($b['period'] ?? 'weekly') !== 'daily') {
@@ -139,24 +265,40 @@ function route_reports(string $method, string $path): void
             forbidden('Водитель может создавать только свои отчёты');
         }
         if (!UsersRepo::byId($targetUserId)) bad('Водитель не найден');
-        $data = normalize_report($b);
+        // camelCase из формы (adjustmentBonuses / zsdPayout / cardExpenses) -> колонки таблицы
+        foreach (report_body_aliases() as $camel => $col) {
+            if (!array_key_exists($col, $b) && array_key_exists($camel, $b)) $b[$col] = $b[$camel];
+        }
+        $data = normalize_report_api($b);
 
         if (period_exists($targetUserId, $data)) json_out(409, duplicate_error($data['period']));
+
+        // rates_applied есть только в таблице reports — фиксируем применённые ставки
+        $rates = $b['rates_applied'] ?? $b['ratesApplied'] ?? null;
+        if (is_array($rates) && $rates !== []) {
+            $data['rates_applied'] = json_encode($rates, JSON_UNESCAPED_UNICODE);
+        } elseif ($tbl === 'reports') {
+            $data['rates_applied'] = null;
+        } else {
+            unset($data['rates_applied']);
+        }
 
         $cols = ['user_id', ...array_keys($data)];
         $placeholders = implode(', ', array_fill(0, count($cols), '?'));
         Db::run(
-            'INSERT INTO weekly_reports (' . implode(', ', $cols) . ") VALUES ($placeholders)",
+            "INSERT INTO $tbl (" . implode(', ', $cols) . ") VALUES ($placeholders)",
             array_merge([$targetUserId], array_values($data))
         );
         $id = (int)Db::pdo()->lastInsertId();
-        json_out(201, ['report' => Db::one('SELECT * FROM weekly_reports WHERE id = ?', [$id])]);
+        $created = Db::one("SELECT * FROM $tbl WHERE id = ?", [$id]);
+        if ($created) attach_report_attachments($created);
+        json_out(201, ['report' => $created]);
     }
 
     if (preg_match('#^/(\d+)(/.*)?$#', $path, $m)) {
         $reportId = (int)$m[1];
         $sub = $m[2] ?? '';
-        $report = Db::one('SELECT * FROM weekly_reports WHERE id = ?', [$reportId]);
+        $report = Db::one("SELECT * FROM $tbl WHERE id = ?", [$reportId]);
         if (!$report) notfound('Отчёт не найден');
 
         // GET /api/reports/{id}/logs — аудит-лог (менеджер/админ)
@@ -176,32 +318,42 @@ function route_reports(string $method, string $path): void
             json_out(200, ['report' => $report]);
         }
 
-        // PUT /api/reports/{id} — редактирование.
-        // Недельные отчёты — только чтение (формируются из дневных), изменение запрещено.
+        // PUT /api/reports/{id} — редактирование отчёта: ТОЛЬКО manager/admin.
+        // Изменённые поля пишутся в report_edit_logs, обновляется запись в БД;
+        // ответ: { "report": <обновлённый отчёт>, "logs": <новые логи> }.
         if ($sub === '' && $method === 'PUT') {
+            require_manager($user);
             if (($report['period'] ?? 'weekly') !== 'daily') {
                 bad('Еженедельные отчёты доступны только для чтения: измените дневные отчёты нужной недели');
             }
             $b = body();
-            $isOwner = (int)$report['user_id'] === (int)$user['id'];
-            if ($user['role'] === 'driver' && !$isOwner) forbidden('Чужие отчёты недоступны');
-            // менеджер/админ при правке ЧУЖОГО отчёта — пишем аудит-лог по каждому изменённому полю
-            $editingOthersReport = !$isOwner;
-            if ($editingOthersReport) require_manager($user);
+            $adjCol = report_adjustment_col();
 
-            $data = normalize_report(array_merge($report, [
+            // Поля, принимаемые из тела запроса: snake_case колонок + алиасы camelCase из формы
+            $incoming = [];
+            foreach (array_merge(report_fields(), [$adjCol]) as $f) {
+                if (array_key_exists($f, $b)) $incoming[$f] = $b[$f];
+            }
+            foreach (report_body_aliases() as $camel => $col) {
+                if (!array_key_exists($col, $incoming) && array_key_exists($camel, $b)) {
+                    $incoming[$col] = $b[$camel];
+                }
+            }
+
+            $data = normalize_report_api(array_merge($report, [
                 // из тела запроса берём только известные поля (+ поля периода)
-                ...array_intersect_key($b, array_flip(array_merge(
-                    report_fields(), ['year', 'week_number', 'period', 'month', 'day'],
+                ...array_intersect_key($incoming, array_flip(array_merge(
+                    report_fields(), [$adjCol], ['year', 'week_number', 'period', 'month', 'day'],
                 ))),
             ]));
 
             $set = [];
             $execParams = [];
             $changes = [];
-            foreach (report_fields() as $f) {
-                $old = $report[$f];
-                $new = $data[$f];
+            foreach (array_merge(report_fields(), [$adjCol]) as $f) {
+                if ($f === 'adjustment_bonuses' && $adjCol !== 'adjustment_bonuses') continue; // уже обработано как adjustmentBonuses
+                $old = $report[$f] ?? null;
+                $new = $data[$f] ?? null;
                 $changed = $new === null ? $old !== null : (string)$new !== (string)($old ?? '');
                 if ($changed) {
                     $set[] = "$f = ?";
@@ -227,28 +379,50 @@ function route_reports(string $method, string $path): void
                 $changes['period'] = [period_key($report), period_key($data)];
             }
 
-            if ($editingOthersReport) {
+            // применённые ставки (колонка rates_applied есть только в таблице reports)
+            $rates = $b['rates_applied'] ?? $b['ratesApplied'] ?? null;
+            if ($tbl === 'reports' && is_array($rates) && $rates !== []) {
+                $ratesJson = json_encode($rates, JSON_UNESCAPED_UNICODE);
+                if ((string)($report['rates_applied'] ?? '') !== $ratesJson) {
+                    $set[] = 'rates_applied = ?';
+                    $execParams[] = $ratesJson;
+                    $changes['rates_applied'] = [(string)($report['rates_applied'] ?? ''), $ratesJson];
+                }
+            }
+
+            // менеджер/админ редактирует отчёт — помечаем и пишем аудит-лог по каждому полю
+            if (array_key_exists('edited_by_admin', $report)) {
                 $set[] = 'edited_by_admin = 1';
                 $execParams[] = 1;
             }
 
+            $newLogs = [];
             if ($set) {
                 $execParams[] = $reportId;
-                Db::run('UPDATE weekly_reports SET ' . implode(', ', $set) . ' WHERE id = ?', $execParams);
-
-                if ($editingOthersReport) {
-                    foreach ($changes as $field => [$oldV, $newV]) {
-                        Db::run(
-                            'INSERT INTO report_edit_logs (report_id, changed_by_user_id, field_name, old_value, new_value) VALUES (?, ?, ?, ?, ?)',
-                            [$reportId, (int)$user['id'], $field, $oldV, $newV]
-                        );
-                    }
-                }
+                Db::run("UPDATE $tbl SET " . implode(', ', $set) . ' WHERE id = ?', $execParams);
             }
-            json_out(200, ['report' => Db::one('SELECT * FROM weekly_reports WHERE id = ?', [$reportId])]);
+            foreach ($changes as $field => [$oldV, $newV]) {
+                Db::run(
+                    'INSERT INTO report_edit_logs (report_id, changed_by_user_id, field_name, old_value, new_value) VALUES (?, ?, ?, ?, ?)',
+                    [$reportId, (int)$user['id'], $field, $oldV, $newV]
+                );
+                $newLogs[] = [
+                    'report_id'          => $reportId,
+                    'changed_by_user_id' => (int)$user['id'],
+                    'changed_by'         => $user['username'],
+                    'field_name'         => $field,
+                    'old_value'          => $oldV,
+                    'new_value'          => $newV,
+                    'changed_at'         => date('Y-m-d H:i:s'),
+                ];
+            }
+            $updated = Db::one("SELECT * FROM $tbl WHERE id = ?", [$reportId]);
+            if ($updated) attach_report_attachments($updated);
+            json_out(200, ['report' => $updated, 'logs' => $newLogs]);
         }
 
-        // DELETE /api/reports/{id} — водитель: свой; админ: любой (менеджер — нет, см. матрицу прав).
+        // DELETE /api/reports/{id} — удаление отчёта: ТОЛЬКО admin
+        // (водитель может удалить свой отчёт — историческое поведение клиента).
         // Недельные отчёты — только чтение (агрегат из дневных): удаление запрещено.
         if ($sub === '' && $method === 'DELETE') {
             if (($report['period'] ?? 'weekly') !== 'daily') {
@@ -258,10 +432,10 @@ function route_reports(string $method, string $path): void
             if ($user['role'] === 'admin' || ($user['role'] === 'driver' && $isOwner)) {
                 // Строки БД чистятся по ON DELETE CASCADE, файлы вложений на диске — руками
                 delete_report_attachment_files($reportId);
-                Db::run('DELETE FROM weekly_reports WHERE id = ?', [$reportId]);
+                Db::run("DELETE FROM $tbl WHERE id = ?", [$reportId]);
                 json_out(200, ['ok' => true]);
             }
-            forbidden('Удаление доступно администратору или владельцу отчёта');
+            forbidden('Удаление доступно только администратору');
         }
     }
 
