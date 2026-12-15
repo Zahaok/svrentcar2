@@ -41,7 +41,7 @@ const NUM_FIELDS = [
   'rent_station_parking_cash', 'rent_station_parking_noncash', 'rent_other_expenses_noncash',
   'sober_driver', 'wheely_tips', 'yandex_gross', 'yandex_tips', 'zsd',
   'own_rent_gross', 'zsd_own_rent', 'hourly_rent_hours', 'compensations',
-  'bonuses', 'adjustmentBonuses', 'fines', 'zsdPayout', 'cardExpenses',
+  'bonuses', 'adjustmentBonuses', 'fines', 'zsdPayout', 'cardExpenses', 'fuelCardExpenses',
   'total_driver_payout', 'mileage', 'year', 'week_number', 'month', 'day',
 ] as const;
 
@@ -75,6 +75,7 @@ function mapServerReport(r: any): WeeklyReport {
   if (!('adjustmentBonuses' in out) && 'adjustment_bonuses' in out) { out.adjustmentBonuses = num(out.adjustment_bonuses); delete out.adjustment_bonuses; }
   if (!('zsdPayout' in out) && 'zsd_payout' in out) { out.zsdPayout = num(out.zsd_payout); delete out.zsd_payout; }
   if (!('cardExpenses' in out) && 'card_expenses' in out) { out.cardExpenses = num(out.card_expenses); delete out.card_expenses; }
+  if (!('fuelCardExpenses' in out) && 'fuel_card_expenses' in out) { out.fuelCardExpenses = num(out.fuel_card_expenses); delete out.fuel_card_expenses; }
   out.id = String(r.id);
   out.user_id = String(r.user_id);
   out.rates_applied = serverRatesApplied(r.rates_applied);
@@ -104,6 +105,7 @@ const API_FIELD_ALIASES: Record<string, string> = {
   adjustmentBonuses: 'adjustmentBonuses',
   zsdPayout: 'zsdPayout',
   cardExpenses: 'cardExpenses',
+  fuelCardExpenses: 'fuelCardExpenses',
 };
 
 function reportPayload(data: Record<string, any>): Record<string, unknown> {
@@ -244,6 +246,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       'grnz', 'mileage', 'car',
       'yandex_gross', 'yandex_tips', 'zsd', 'own_rent_gross', 'zsd_own_rent', 'hourly_rent_hours',
       'compensations', 'bonuses', 'adjustmentBonuses', 'fines', 'zsdPayout', 'cardExpenses',
+      'fuelCardExpenses',
       'rent_station_parking_cash', 'rent_other_expenses_noncash',
       'comment', 'total_driver_payout',
     ];

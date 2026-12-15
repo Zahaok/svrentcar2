@@ -11,7 +11,7 @@ import { getOwnRentBreakdown } from '../utils/ownRent';
 import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift, Lock, Calculator, Paperclip, Image as ImageIcon, FileText, Download } from 'lucide-react';
 import FieldHint from '../components/FieldHint';
 import { hourlyRentRate, effectiveDriverRates } from '../utils/settings';
-import { buildWeeklyAggregates, aggregateWeek, weekOfDaily } from '../utils/weeklyAggregate';
+import { buildWeeklyAggregates, aggregateWeek, weekOfDaily, sumNumField } from '../utils/weeklyAggregate';
 import type { ReportAttachment as AggAttachment } from '../utils/attachments';
 import { ReportAttachment, prepareAttachment, downloadAttachment, openAttachment, attachmentBlobUrl, formatFileSize, isImageMime, ACCEPT_ATTR, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_REPORT } from '../utils/attachments';
 // Актуальные проценты (глобальные настройки администратора либо индивидуальные
@@ -26,6 +26,10 @@ const toInputValue = (v: NumOrEmpty): string => (v === '' ? '' : String(v));
 // из безналичных расходов блока «Аренда» (Парковка вокзал + Прочие расходы).
 const cardExpensesOf = (r: WeeklyReport): number =>
   effectiveCardExpenses(num(r.rent_station_parking_cash), num(r.rent_other_expenses_noncash), r.cardExpenses);
+
+// «Заправка по расходной карте» — справочная графа корректировок к выплатам:
+// сохранённая сумма (вложений нет — берём прямое значение). Из выплаты НЕ вычитается.
+const fuelCardOf = (r: WeeklyReport): number => num((r as any).fuelCardExpenses ?? (r as any).fuel_card_expenses);
 
 // ─── Вложения к отчёту (рядом с графами расходов и компенсаций) ───
 // Формат/размер проверяются в utils/attachments.ts; изображения больше лимита
@@ -187,6 +191,9 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
   const [rentOtherExpensesNoncash, setRentOtherExpensesNoncash] = useState<NumOrEmpty>(numOrEmpty(report?.rent_other_expenses_noncash));
   // Расходы по расходной карте (корректировки к выплатам): пусто = автоитог из безналичных расходов
   const [cardExpenses, setCardExpenses] = useState<NumOrEmpty>(report?.cardExpenses !== undefined && Number.isFinite(Number(report?.cardExpenses)) && Number(report?.cardExpenses) !== 0 ? Number(report?.cardExpenses) : '');
+  // Заправка по расходной карте (корректировки к выплатам): СПРАВОЧНАЯ сумма,
+  // из общего заработка / суммы к выплате НЕ вычитается.
+  const [fuelCardExpenses, setFuelCardExpenses] = useState<NumOrEmpty>(numOrEmpty((report as any)?.fuelCardExpenses ?? (report as any)?.fuel_card_expenses));
   const [soberDriver, setSoberDriver] = useState<NumOrEmpty>(numOrEmpty(report?.sober_driver));
   const [wheelyTips, setWheelyTips] = useState<NumOrEmpty>(numOrEmpty(report?.wheely_tips));
   const [yandexGross, setYandexGross] = useState<NumOrEmpty>(numOrEmpty(report?.yandex_gross));
@@ -336,6 +343,7 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       fines: safe(fines),
       zsdPayout: effZsdPayout, // вручную или автоподтянуто из ЗСД по Яндекс
       cardExpenses: effCardExpenses, // вручную или автоитог безналичных расходов (парковка вокзал + прочие)
+      fuelCardExpenses: safe(fuelCardExpenses), // справочная графа: из выплаты НЕ вычитается
       comment: comment.trim(),
       attachments,
       total_driver_payout: safe(totalPayout),
@@ -658,6 +666,11 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
             <input type="number" value={toInputValue(cardExpenses)} placeholder={autoCardExpenses > 0 ? String(autoCardExpenses) : '0'} onChange={handleNumberInput(setCardExpenses)}
               className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-300" min="0" step="0.01" />
           </div>
+          <div>
+            <label className="text-gray-600 text-sm mb-1 flex items-center gap-1">Заправка по расходной карте<FieldHint text="Справочная графа: сумма заправки по расходной карте. Из общего заработка и итоговой суммы к выплате НЕ вычитается." /></label>
+            <input type="number" value={toInputValue(fuelCardExpenses)} placeholder="0" onChange={handleNumberInput(setFuelCardExpenses)}
+              className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400" min="0" step="0.01" />
+          </div>
           <AttachmentsEditor attachments={attachments} reportId={report?.id} onChange={setAttachments} />
         </div>
 
@@ -701,6 +714,12 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
             <div className="flex justify-between items-center pl-3 border-l-2 border-gray-300">
               <span className="text-gray-600">Расходы по расходной карте (справочно, из выплаты не вычитаются){cardExpenses === '' ? ' — безналичные расходы, авто' : ''}</span>
               <span className="text-gray-500 font-medium">{formatCurrency(effCardExpenses)}</span>
+            </div>
+          )}
+          {safe(fuelCardExpenses) > 0 && (
+            <div className="flex justify-between items-center pl-3 border-l-2 border-gray-300">
+              <span className="text-gray-600">Заправка по расходной карте (справочно, из выплаты не вычитается)</span>
+              <span className="text-gray-500 font-medium">{formatCurrency(safe(fuelCardExpenses))}</span>
             </div>
           )}
           <div className="flex justify-between items-center pt-2 border-t border-gray-200">
@@ -855,6 +874,7 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
               {(report.fines ?? 0) > 0 && <Row label="− Штрафы" value={`−${formatCurrency(report.fines ?? 0)}`} tone="red" />}
               {(report.zsdPayout ?? 0) > 0 && <Row label="− ЗСД к выплате" value={`−${formatCurrency(report.zsdPayout ?? 0)}`} tone="red" />}
               {cardExpensesOf(report) > 0 && <Row label="Расходы по расходной карте (справочно, из выплаты не вычитаются)" value={formatCurrency(cardExpensesOf(report))} />}
+              {fuelCardOf(report) > 0 && <Row label="Заправка по расходной карте (справочно, из выплаты не вычитается)" value={formatCurrency(fuelCardOf(report))} />}
             </div>
           </div>
           <div className="flex justify-between items-center pt-3 mt-2 border-t border-gray-200">
@@ -1025,6 +1045,7 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
           {(report.fines ?? 0) > 0 && <Row label="− Штрафы" value={`−${formatCurrency(report.fines)}`} tone="red" />}
           {(report.zsdPayout ?? 0) > 0 && <Row label="− ЗСД из выплаты" value={`−${formatCurrency(report.zsdPayout)}`} tone="red" />}
           {cardExpensesOf(report) > 0 && <Row label="Расходы по расходной карте (справочно, из выплаты не вычитаются)" value={formatCurrency(cardExpensesOf(report))} />}
+          {fuelCardOf(report) > 0 && <Row label="Заправка по расходной карте (справочно, из выплаты не вычитается)" value={formatCurrency(fuelCardOf(report))} />}
         </div>
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 space-y-2">
           <div className="flex justify-between items-center">
@@ -1122,9 +1143,9 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       return;
     }
     if (editingReport) {
-      // Only manager/admin can reach the edit UI; enforce it here too
-      if (user?.role === 'driver') {
-        setError('Водители не могут редактировать отчёты');
+      // Водитель может редактировать только СВОЙ дневной отчёт (сервер проверяет это повторно)
+      if (user?.role === 'driver' && editingReport.user_id !== user.id) {
+        setError('Водители могут редактировать только свои отчёты');
         return;
       }
       setSaving(true);
@@ -1208,6 +1229,8 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       rent_station_parking_cash: 'Почасовая аренда: Парковка вокзал — наличные',
       rent_other_expenses_noncash: 'Почасовая аренда: Прочие расходы — безналичные',
       cardExpenses: 'Расходы по расходной карте',
+      fuelCardExpenses: 'Заправка по расходной карте',
+      fuel_card_expenses: 'Заправка по расходной карте',
       grnz: 'ГРНЗ',
       mileage: 'Пробег ТС',
       car: 'Автомобиль',
@@ -1374,7 +1397,8 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                         </button>
                       )}
                       {/* Недельные отчёты — только чтение: редактирование и удаление недоступны */}
-                      {isDaily && (user?.role === 'manager' || user?.role === 'admin') && (
+                      {/* Редактирование своего дневного отчёта доступно и водителю */}
+                      {isDaily && (user?.role === 'manager' || user?.role === 'admin' || (user?.role === 'driver' && report.user_id === user.id)) && (
                         <button onClick={() => setEditingReport(report)}
                           className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Редактировать">
                           <PencilLine className="w-4 h-4" />

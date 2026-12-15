@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
   fines DECIMAL(12,2) NOT NULL DEFAULT 0,
   zsd_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
   card_expenses DECIMAL(12,2) NOT NULL DEFAULT 0, -- Расходы по расходной карте (−): автоподтяжка безналичных расходов, можно переопределить вручную
+  fuel_card_expenses DECIMAL(12,2) NOT NULL DEFAULT 0, -- Заправка по расходной карте: СПРАВОЧНАЯ графа корректировок к выплатам (из заработка/выплаты НЕ вычитается)
   total_driver_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
   comment TEXT NULL,
   edited_by_admin TINYINT(1) NOT NULL DEFAULT 0,
@@ -153,6 +154,7 @@ CREATE TABLE IF NOT EXISTS reports (
   fines DECIMAL(12,2) NOT NULL DEFAULT 0,
   zsdPayout DECIMAL(12,2) NOT NULL DEFAULT 0,           -- ЗСД к выплате (zsd_payout в weekly_reports)
   cardExpenses DECIMAL(12,2) NOT NULL DEFAULT 0,        -- расходы по расходной карте (card_expenses)
+  fuelCardExpenses DECIMAL(12,2) NOT NULL DEFAULT 0,    -- заправка по расходной карте, справочно (fuel_card_expenses)
   grnz VARCHAR(32) NULL,
   mileage DECIMAL(12,2) NOT NULL DEFAULT 0,
   car VARCHAR(191) NULL,
@@ -204,6 +206,10 @@ CREATE TABLE IF NOT EXISTS report_edit_logs_api (
 --     ADD COLUMN rate_yandex_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_wheely_pct,
 --     ADD COLUMN rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_yandex_pct,
 --     ADD COLUMN rate_hourly_rent_rub DECIMAL(10,2) NULL DEFAULT NULL AFTER rate_own_rent_pct;
+--
+-- АПГРЕЙД: заправка по расходной карте (справочная графа корректировок к выплатам).
+-- Выполняется скриптом: php server-php/database/migrate-add-fuel-card-expenses.php
+-- (идемпотентен; для новых баз колонки уже есть в CREATE TABLE выше)
 -- ============================================================
 
 -- ============================================================

@@ -16,7 +16,7 @@ const REPORT_NUMERIC_FIELDS = [
     'own_rent_gross', 'zsd_own_rent',
     'rent_station_parking_cash', 'rent_station_parking_noncash', 'rent_other_expenses_noncash',
     'hourly_rent_hours', 'compensations',
-    'bonuses', 'adjustment_bonuses', 'fines', 'zsd_payout', 'card_expenses', 'total_driver_payout',
+    'bonuses', 'adjustment_bonuses', 'fines', 'zsd_payout', 'card_expenses', 'fuel_card_expenses', 'total_driver_payout',
 ];
 const REPORT_TEXT_FIELDS = ['grnz', 'car', 'comment'];
 // Период отчёта: weekly (год + ISO-неделя) или daily (год + месяц + день).
@@ -130,6 +130,8 @@ function report_body_aliases(): array
         'adjustmentBonuses' => $isApi ? 'adjustmentBonuses' : 'adjustment_bonuses',
         'zsdPayout'         => $isApi ? 'zsdPayout'         : 'zsd_payout',
         'cardExpenses'      => $isApi ? 'cardExpenses'      : 'card_expenses',
+        // Заправка по расходной карте (справочная графа корректировок к выплатам)
+        'fuelCardExpenses'  => $isApi ? 'fuelCardExpenses'  : 'fuel_card_expenses',
     ];
 }
 
@@ -318,11 +320,17 @@ function route_reports(string $method, string $path): void
             json_out(200, ['report' => $report]);
         }
 
-        // PUT /api/reports/{id} — редактирование отчёта: ТОЛЬКО manager/admin.
+        // PUT /api/reports/{id} — редактирование отчёта: manager/admin — любого;
+        // водитель — только СВОЙ дневной отчёт (внесение изменений в собственный отчёт).
         // Изменённые поля пишутся в report_edit_logs, обновляется запись в БД;
         // ответ: { "report": <обновлённый отчёт>, "logs": <новые логи> }.
         if ($sub === '' && $method === 'PUT') {
-            require_manager($user);
+            $isOwner = (int)$report['user_id'] === (int)$user['id'];
+            if ($user['role'] === 'driver') {
+                if (!$isOwner) forbidden('Водитель может редактировать только свои отчёты');
+            } else {
+                require_manager($user);
+            }
             if (($report['period'] ?? 'weekly') !== 'daily') {
                 bad('Еженедельные отчёты доступны только для чтения: измените дневные отчёты нужной недели');
             }

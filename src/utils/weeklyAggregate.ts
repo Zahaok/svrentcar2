@@ -39,6 +39,18 @@ export function weekOfDaily(r: WeeklyReport): { year: number; week: number } | n
 export const isAggregatedWeekly = (r: Pick<WeeklyReport, 'period'> & { source?: string }): boolean =>
   (r as any).source === 'daily-aggregate';
 
+// Сумма числового поля по списку отчётов (поддерживает snake_case-колонки сервера).
+// Используется, например, для справочной графы «Заправка по расходной карте».
+export function sumNumField(reports: WeeklyReport[], ...fields: string[]): number {
+  return reports.reduce((s, r) => {
+    for (const f of fields) {
+      const v = (r as any)[f];
+      if (v !== undefined && v !== null && Number.isFinite(Number(v))) return s + Number(v);
+    }
+    return s;
+  }, 0);
+}
+
 // Все недельные aggregate-отчёты по имеющимся дневным (по каждому водителю и неделе)
 export function buildWeeklyAggregates(allReports: WeeklyReport[]): WeekAggregate[] {
   const daily = allReports.filter(r => r.period === 'daily');
@@ -115,6 +127,9 @@ export function aggregateWeek(
     : sums.wheely_station_parking_noncash
       + effectiveCardExpenses(0, sums.rent_other_expenses_noncash);
 
+  // Заправка по расходной карте: справочная сумма дневных отчётов (из выплаты НЕ вычитается)
+  const fuelCardExpensesSum = sumNumField(dailyReports, 'fuelCardExpenses');
+
   // Комментарий: объединение непустых комментариев дней с указанием даты
   const commentParts = dailyReports
     .filter(d => (d.comment ?? '').trim() !== '')
@@ -181,6 +196,7 @@ export function aggregateWeek(
     fines: Math.round(sums.fines * 100) / 100,
     zsdPayout: Math.round(zsdPayout * 100) / 100,
     cardExpenses: Math.round(cardExpenses * 100) / 100,
+    fuelCardExpenses: Math.round(fuelCardExpensesSum * 100) / 100,
     total_driver_payout: Math.round(total),
     rates_applied: true,
     comment: commentParts.join('\n') || undefined,
