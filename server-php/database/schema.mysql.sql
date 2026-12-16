@@ -43,9 +43,10 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
 ) ENGINE=InnoDB;
 
 -- Отчёты водителей: недельные и дневные (одна таблица, одна логика расчёта).
--- Период задаётся колонками period/week_number/month/day:
---   period='weekly' -> год + ISO-неделя (month=day=0);
---   period='daily'  -> год + месяц + день (week_number=0).
+-- ВНИМАНИЕ: устаревшая таблица — сервер PHP работает строго с таблицей reports
+-- (см. server-php/routes/reports.php: reports_table() === 'reports').
+-- Оставлена только для чтения исторических данных предыдущих развёртываний;
+-- новые записи сюда не пишутся.
 CREATE TABLE IF NOT EXISTS weekly_reports (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
@@ -79,6 +80,7 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
   fines DECIMAL(12,2) NOT NULL DEFAULT 0,
   zsd_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
   card_expenses DECIMAL(12,2) NOT NULL DEFAULT 0, -- Расходы по расходной карте (−): автоподтяжка безналичных расходов, можно переопределить вручную
+  fuel_card_expenses DECIMAL(12,2) NOT NULL DEFAULT 0, -- Заправка по расходной карте: СПРАВОЧНАЯ графа корректировок к выплатам (из заработка/выплаты НЕ вычитается)
   total_driver_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
   comment TEXT NULL,
   edited_by_admin TINYINT(1) NOT NULL DEFAULT 0,
@@ -120,10 +122,9 @@ CREATE TABLE IF NOT EXISTS report_attachments (
   INDEX idx_attachments_report (report_id)
 ) ENGINE=InnoDB;
 
--- Отчёты (REST API /api/reports): каноническая таблица отчётов со всеми полями
--- отчётной формы. Совместима с weekly_reports по имени — при наличии weekly_reports
--- сервер использует её; эта таблица создаётся для развёртываний «с нуля» и гарантирует
--- наличие всех колонок (user_id, period, year, week_number, month, day, …, rates_applied).
+-- Отчёты (REST API /api/reports): КАНОНИЧЕСКАЯ таблица отчётов со всеми полями
+-- отчётной формы. Сервер PHP работает строго с этой таблицей
+-- (reports_table() возвращает 'reports'; устаревшая weekly_reports не используется).
 CREATE TABLE IF NOT EXISTS reports (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
@@ -132,6 +133,9 @@ CREATE TABLE IF NOT EXISTS reports (
   week_number TINYINT NOT NULL DEFAULT 0,
   month TINYINT NOT NULL DEFAULT 0,
   day TINYINT NOT NULL DEFAULT 0,
+  -- служебные поля (совместимость колонок с PUT /api/reports/{id})
+  edited_by_admin TINYINT(1) NOT NULL DEFAULT 0,
+  rent_station_parking_noncash DECIMAL(12,2) NOT NULL DEFAULT 0, -- (устарело, оставлено для совместимости)
   wheely_gross DECIMAL(12,2) NOT NULL DEFAULT 0,
   wheely_agent_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
   wheely_airport_parking DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -153,6 +157,7 @@ CREATE TABLE IF NOT EXISTS reports (
   fines DECIMAL(12,2) NOT NULL DEFAULT 0,
   zsdPayout DECIMAL(12,2) NOT NULL DEFAULT 0,           -- ЗСД к выплате (zsd_payout в weekly_reports)
   cardExpenses DECIMAL(12,2) NOT NULL DEFAULT 0,        -- расходы по расходной карте (card_expenses)
+  fuelCardExpenses DECIMAL(12,2) NOT NULL DEFAULT 0,    -- заправка по расходной карте, справочно (fuel_card_expenses)
   grnz VARCHAR(32) NULL,
   mileage DECIMAL(12,2) NOT NULL DEFAULT 0,
   car VARCHAR(191) NULL,
@@ -204,6 +209,10 @@ CREATE TABLE IF NOT EXISTS report_edit_logs_api (
 --     ADD COLUMN rate_yandex_pct   DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_wheely_pct,
 --     ADD COLUMN rate_own_rent_pct DECIMAL(5,2) NULL DEFAULT NULL AFTER rate_yandex_pct,
 --     ADD COLUMN rate_hourly_rent_rub DECIMAL(10,2) NULL DEFAULT NULL AFTER rate_own_rent_pct;
+--
+-- АПГРЕЙД: заправка по расходной карте (справочная графа корректировок к выплатам).
+-- Выполняется скриптом: php server-php/database/migrate-add-fuel-card-expenses.php
+-- (идемпотентен; для новых баз колонки уже есть в CREATE TABLE выше)
 -- ============================================================
 
 -- ============================================================
