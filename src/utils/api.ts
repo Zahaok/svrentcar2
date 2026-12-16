@@ -158,3 +158,75 @@ export interface ServerAttachmentDto {
   size: number;
   added_at: string;
 }
+
+// ─── Нормализация отчётов из PHP API ───
+// MySQL/PDO отдаёт DECIMAL-колонки строками ("324243.00"), id — числом или строкой,
+// rates_applied — JSON-строкой ('{"total": 90870, ...}') либо true/1. Без нормализации
+// в UI происходит конкатенация строк вместо сложения и не срабатывает
+// проверка rates_applied === true. normalizeReport приводит все поля к типам клиента.
+
+// Числовые поля отчёта (включая camelCase-алиасы колонок reports и служебные id/период).
+const REPORT_NUMERIC_FIELDS = [
+  'id', 'user_id', 'year', 'week_number', 'month', 'day',
+  'wheely_gross', 'wheely_agent_fee', 'wheely_airport_parking',
+  'wheely_station_parking_cash', 'wheely_station_parking_noncash',
+  'rent_station_parking_cash', 'rent_station_parking_noncash', 'rent_other_expenses_noncash',
+  'sober_driver', 'wheely_tips', 'yandex_gross', 'yandex_tips', 'zsd',
+  'own_rent_gross', 'zsd_own_rent', 'hourly_rent_hours', 'compensations',
+  'bonuses', 'adjustmentBonuses', 'fines', 'zsdPayout', 'cardExpenses', 'fuelCardExpenses',
+  'mileage', 'total_driver_payout',
+] as const;
+
+// snake_case-колонки weekly_reports/reports -> camelCase-имена клиента.
+const REPORT_SNAKE_TO_CAMEL: Record<string, string> = {
+  adjustment_bonuses: 'adjustmentBonuses',
+  zsd_payout: 'zsdPayout',
+  card_expenses: 'cardExpenses',
+  fuel_card_expenses: 'fuelCardExpenses',
+};
+
+function toNumber(v: unknown): number {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/,/g, '.'));
+  return Number.isFinite(n) ? n : 0;
+}
+
+// rates_applied: boolean true / 1 / непустой объект / непустая JSON-строка → ставки применены.
+export function parseRatesApplied(v: unknown): boolean {
+  if (v === null || v === undefined || v === '' || v === false || v === 0 || v === '0') return false;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== 0;
+  if (typeof v === 'object') return Object.keys(v as object).length > 0;
+  try {
+    const p = JSON.parse(String(v));
+    if (typeof p === 'boolean') return p;
+    if (p === null) return false;
+    if (Array.isArray(p)) return p.length > 0;
+    if (typeof p === 'object') return Object.keys(p).length > 0;
+    return Boolean(p);
+  } catch {
+    return Boolean(String(v).trim());
+  }
+}
+
+// Приводит «сырой» отчёт из JSON API к клиентскому виду: числа через Number(),
+// rates_applied — boolean, snake_case-колонки -> camelCase, id/user_id — строки.
+export function normalizeReport(raw: any): any {
+  if (!raw || typeof raw !== 'object') return raw;
+  const out: any = { ...raw };
+  // сначала переносим snake_case в camelCase (если camelCase ещё нет)
+  for (const [snake, camel] of Object.entries(REPORT_SNAKE_TO_CAMEL)) {
+    if (snake in out && !(camel in out)) out[camel] = out[snake];
+    if (snake in out) delete out[snake];
+  }
+  for (const f of REPORT_NUMERIC_FIELDS) {
+    if (f in out) out[f] = toNumber(out[f]);
+  }
+  if ('id' in out) out.id = String(out.id);
+  if ('user_id' in out) out.user_id = String(out.user_id);
+  // ставки применены → итог берём из total_driver_payout сервера без повторного пересчёта
+  out.rates_applied = parseRatesApplied((raw as any).rates_applied);
+  if (Array.isArray(out.attachments)) {
+    out.attachments = out.attachments.map((a: any) => ({ ...a, id: String(a.id ?? ''), size: toNumber(a.size) }));
+  }
+  return out;
+}

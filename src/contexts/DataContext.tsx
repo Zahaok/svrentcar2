@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, Rea
 import { WeeklyReport, ReportEditLog, ReportPeriod } from '../types';
 import type { ReportAttachment } from '../utils/attachments';
 import { toServerMeta } from '../utils/attachments';
-import { api, TOKEN_KEY } from '../utils/api';
+import { api, TOKEN_KEY, normalizeReport } from '../utils/api';
 import { useAuth } from './AuthContext';
 import { generateId, calculateDriverPayout } from '../utils/calculations';
 import { toPayoutInput } from '../utils/wheely';
@@ -35,15 +35,7 @@ export function filterByPeriod(reports: WeeklyReport[], kind: ReportPeriod): Wee
 // ─── Конвертация DTO бэкенда (server-php/routes/reports.php) в клиентские типы ───
 
 // MySQL отдаёт числа как строки, даты — 'YYYY-MM-DD HH:MM:SS', rates_applied — JSON.
-const NUM_FIELDS = [
-  'wheely_gross', 'wheely_agent_fee', 'wheely_airport_parking',
-  'wheely_station_parking_cash', 'wheely_station_parking_noncash',
-  'rent_station_parking_cash', 'rent_station_parking_noncash', 'rent_other_expenses_noncash',
-  'sober_driver', 'wheely_tips', 'yandex_gross', 'yandex_tips', 'zsd',
-  'own_rent_gross', 'zsd_own_rent', 'hourly_rent_hours', 'compensations',
-  'bonuses', 'adjustmentBonuses', 'fines', 'zsdPayout', 'cardExpenses', 'fuelCardExpenses',
-  'total_driver_payout', 'mileage', 'year', 'week_number', 'month', 'day',
-] as const;
+// Нормализация полей выполняется в utils/api.normalizeReport (см. mapServerReport).
 
 function iso(v: unknown): string {
   if (!v) return new Date().toISOString();
@@ -56,29 +48,10 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function serverRatesApplied(v: unknown): boolean {
-  if (v === null || v === undefined || v === '') return false;
-  if (typeof v === 'boolean') return v;
-  if (typeof v === 'object') return Object.keys(v as object).length > 0;
-  try {
-    const p = JSON.parse(String(v));
-    return typeof p === 'boolean' ? p : Array.isArray(p) ? p.length > 0 : p !== null && Object.keys(p).length > 0;
-  } catch {
-    return !!v;
-  }
-}
-
 function mapServerReport(r: any): WeeklyReport {
-  const out: any = { ...r };
-  for (const f of NUM_FIELDS) if (f in out) out[f] = num(out[f]);
-  // snake_case-колонки (weekly_reports) -> camelCase-имена клиента
-  if (!('adjustmentBonuses' in out) && 'adjustment_bonuses' in out) { out.adjustmentBonuses = num(out.adjustment_bonuses); delete out.adjustment_bonuses; }
-  if (!('zsdPayout' in out) && 'zsd_payout' in out) { out.zsdPayout = num(out.zsd_payout); delete out.zsd_payout; }
-  if (!('cardExpenses' in out) && 'card_expenses' in out) { out.cardExpenses = num(out.card_expenses); delete out.card_expenses; }
-  if (!('fuelCardExpenses' in out) && 'fuel_card_expenses' in out) { out.fuelCardExpenses = num(out.fuel_card_expenses); delete out.fuel_card_expenses; }
-  out.id = String(r.id);
-  out.user_id = String(r.user_id);
-  out.rates_applied = serverRatesApplied(r.rates_applied);
+  // Нормализация типов (DECIMAL-строки -> Number, rates_applied JSON -> boolean,
+  // snake_case -> camelCase) выполняется в utils/api.normalizeReport.
+  const out: any = normalizeReport(r);
   out.created_at = iso(r.created_at);
   out.updated_at = iso(r.updated_at);
   // attachments уже приходят с сервера (метаданные report_attachments)
