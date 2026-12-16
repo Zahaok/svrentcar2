@@ -103,9 +103,9 @@ export default function AnalyticsPage() {
     let filtered = reports.filter(r => r.year === filterYear);
     if (user?.role === 'driver') {
       // Drivers only ever see their own data
-      filtered = filtered.filter(r => r.user_id === user.id);
+      filtered = filtered.filter(r => Number(r.user_id) === Number(user.id));
     } else if (filterDriver !== 'all') {
-      filtered = filtered.filter(r => r.user_id === filterDriver);
+      filtered = filtered.filter(r => Number(r.user_id) === Number(filterDriver));
     }
     if (filterCar !== 'all') {
       filtered = filtered.filter(r => ((r.grnz ?? '').trim() || 'Без ГРНЗ') === filterCar);
@@ -124,10 +124,10 @@ export default function AnalyticsPage() {
     const map = new Map<string, Set<string>>();
     for (const r of reports) {
       if (r.year !== filterYear) continue;
-      if (user?.role === 'driver' && r.user_id !== user.id) continue;
-      if (filterDriver !== 'all' && r.user_id !== filterDriver) continue;
+      if (user?.role === 'driver' && Number(r.user_id) !== Number(user.id)) continue;
+      if (filterDriver !== 'all' && Number(r.user_id) !== Number(filterDriver)) continue;
       const key = (r.grnz ?? '').trim() || 'Без ГРНЗ';
-      const drv = allUsers.find(u => u.id === r.user_id)?.username || 'Неизвестный';
+      const drv = allUsers.find(u => Number(u.id) === Number(r.user_id))?.username || 'Неизвестный';
       if (!map.has(key)) map.set(key, new Set());
       map.get(key)!.add(drv);
     }
@@ -309,9 +309,9 @@ export default function AnalyticsPage() {
             {years.map(y => <option key={y} value={y}>{y}</option>)}
           </select>
           {user?.role !== 'driver' && (
-            <select value={filterDriver} onChange={e => { setFilterDriver(e.target.value); setFilterCar('all'); }} className={selectCls}>
+            <select value={String(filterDriver)} onChange={e => { setFilterDriver(e.target.value); setFilterCar('all'); }} className={selectCls}>
               <option value="all">Все водители</option>
-              {drivers.map(d => <option key={d.id} value={d.id}>{d.username}</option>)}
+              {drivers.map(d => <option key={d.id} value={String(d.id)}>{d.username}</option>)}
             </select>
           )}
           <select value={filterCar} onChange={e => setFilterCar(e.target.value)} className={selectCls}

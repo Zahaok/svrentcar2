@@ -24,7 +24,7 @@ export default function DashboardPage() {
   const users = usersList;
 
   // Пересчёт при изменении настроек/индивидуальных процентов водителей
-  const [, setRatesTick] = React.useState(0);
+  const [ratesTick, setRatesTick] = React.useState(0);
   React.useEffect(() => {
     const u1 = subscribeSettings(() => setRatesTick(t => t + 1));
     const u2 = subscribeDriverRates(() => setRatesTick(t => t + 1));
@@ -32,10 +32,12 @@ export default function DashboardPage() {
   }, []);
 
   // Сумма к выплате с учётом актуальных процентов водителя.
+  // Если сервер уже применил ставки (rates_applied — после normalizeReport это boolean),
+  // берём сохранённый итог из total_driver_payout без повторного пересчёта.
   // Для отчётов, созданных до появления индивидуальных ставок (total сохранён по глобальным
   // процентам), пересчитываем payout из исходных данных отчёта.
   const payoutOf = (r: any): number => {
-    if ((r as any).rates_applied === true) return r.total_driver_payout ?? 0;
+    if (Boolean(r.rates_applied)) return Number(r.total_driver_payout ?? 0);
     return calculateDriverPayout(toPayoutInput(r));
   };
 
@@ -56,7 +58,7 @@ export default function DashboardPage() {
   // Recompute stats when reports change (e.g., after login following report creation)
   const stats = useMemo(() => {
     const userReports = (user?.role === 'driver'
-      ? reports.filter(r => r.user_id === user.id)
+      ? reports.filter(r => Number(r.user_id) === Number(user.id))
       : reports
     ).filter(inSelectedRange);
 
@@ -72,21 +74,21 @@ export default function DashboardPage() {
     const totalFines = userReports.reduce((sum, r) => sum + (r.fines ?? 0), 0);
 
     return { totalPayout, avgPayout, totalWheely, totalYandex, totalManagerRepayment, totalFines, reportCount: userReports.length };
-  }, [reports, user, dateRange]);
+  }, [reports, user, dateRange, ratesTick]);
 
   const topDrivers = useMemo(() => {
     if (user?.role === 'driver') return [];
     const driverStats = users
       .filter((u: User) => u.role === 'driver')
       .map((u: User) => {
-        const driverReports = reports.filter(r => r.user_id === u.id).filter(inSelectedRange);
+        const driverReports = reports.filter(r => Number(r.user_id) === Number(u.id)).filter(inSelectedRange);
         const total = driverReports.reduce((sum, r) => sum + payoutOf(r), 0);
         return { name: u.username, total, count: driverReports.length };
       })
       .sort((a: { total: number }, b: { total: number }) => b.total - a.total)
       .slice(0, 5);
     return driverStats;
-  }, [reports, users, user, dateRange]);
+  }, [reports, users, user, dateRange, ratesTick]);
 
   const cards = [
     {

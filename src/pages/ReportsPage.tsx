@@ -303,7 +303,7 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
     const owner = report?.user_id ?? userId;
     const sourceDays = allReports.filter(r => {
       if (periodOf(r) !== 'daily') return false;
-      if (r.user_id !== owner) return false;
+      if (Number(r.user_id) !== Number(owner)) return false;
       const wk = weekOfDaily(r);
       return wk !== null && wk.year === year && wk.week === weekNumber;
     }).sort((a, b) => (a.month! - b.month!) || (a.day! - b.day!));
@@ -1119,18 +1119,18 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
     if (periodKind === 'weekly') {
       let aggs = buildWeeklyAggregates(reports).map(a => a.report);
       if (user?.role === 'driver') {
-        aggs = aggs.filter(r => r.user_id === user.id);
+        aggs = aggs.filter(r => Number(r.user_id) === Number(user.id));
       } else if (selectedDriver !== 'all') {
-        aggs = aggs.filter(r => r.user_id === selectedDriver);
+        aggs = aggs.filter(r => Number(r.user_id) === Number(selectedDriver));
       }
       return [...aggs].sort(comparePeriodsDesc);
     }
     let filtered = reports.filter(r => periodOf(r) === periodKind);
     if (user?.role === 'driver') {
       // Drivers must never see other drivers' reports, even if the filter is changed
-      filtered = filtered.filter(r => r.user_id === user.id);
+      filtered = filtered.filter(r => Number(r.user_id) === Number(user.id));
     } else if (selectedDriver !== 'all') {
-      filtered = filtered.filter(r => r.user_id === selectedDriver);
+      filtered = filtered.filter(r => Number(r.user_id) === Number(selectedDriver));
     }
     return [...filtered].sort(comparePeriodsDesc);
   }, [reports, user, selectedDriver, periodKind]);
@@ -1144,7 +1144,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
     }
     if (editingReport) {
       // Водитель может редактировать только СВОЙ дневной отчёт (сервер проверяет это повторно)
-      if (user?.role === 'driver' && editingReport.user_id !== user.id) {
+      if (user?.role === 'driver' && Number(editingReport.user_id) !== Number(user.id)) {
         setError('Водители могут редактировать только свои отчёты');
         return;
       }
@@ -1184,7 +1184,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
 
   // ─── Вложения к существующему дневному отчёту (без входа в форму редактирования) ───
   const canRemoveAttachment = (r: WeeklyReport) =>
-    user != null && (user.role === 'manager' || user.role === 'admin' || r.user_id === user.id);
+    user != null && (user.role === 'manager' || user.role === 'admin' || Number(r.user_id) === Number(user.id));
 
   const addFilesToReport = async (r: WeeklyReport, files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -1245,7 +1245,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
   };
 
   if (viewingReport) {
-    const drv = allUsers.find(u => u.id === viewingReport.user_id);
+    const drv = allUsers.find(u => Number(u.id) === Number(viewingReport.user_id));
     return <ReportDetailView report={viewingReport} driverName={drv?.username || 'N/A'} onBack={() => setViewingReport(null)} />;
   }
 
@@ -1256,7 +1256,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       const wkYear = editingReport?.year ?? new Date().getFullYear();
       const wkNum = editingReport?.week_number ?? getWeekNumber(new Date());
       const sourceDays = reports.filter(r => {
-        if (periodOf(r) !== 'daily' || r.user_id !== owner) return false;
+        if (periodOf(r) !== 'daily' || Number(r.user_id) !== Number(owner)) return false;
         const wk = weekOfDaily(r);
         return wk !== null && wk.year === wkYear && wk.week === wkNum;
       }).sort((a, b) => (a.month! - b.month!) || (a.day! - b.day!));
@@ -1284,9 +1284,9 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
         {!editingReport && (user?.role === 'admin' || user?.role === 'manager') && drivers.length > 0 && (
           <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-4">
             <label className="text-gray-600 text-sm mb-1 block">Водитель</label>
-            <select value={formDriverId} onChange={e => setFormDriverId(e.target.value)}
+            <select value={String(formDriverId)} onChange={e => setFormDriverId(e.target.value)}
               className="px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400">
-              {drivers.map(d => <option key={d.id} value={d.id}>{d.username}</option>)}
+              {drivers.map(d => <option key={d.id} value={String(d.id)}>{d.username}</option>)}
             </select>
             <p className="text-gray-500 text-xs mt-2">
               Расчёт использует проценты этого водителя (индивидуальные настройки администратора или общие).
@@ -1322,12 +1322,12 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
               </button>
               <select
                 aria-label="Фильтр по водителю"
-              value={selectedDriver}
+              value={String(selectedDriver)}
               onChange={e => setSelectedDriver(e.target.value)}
               className="px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
             >
                 <option value="all">Все водители</option>
-                {drivers.map(d => <option key={d.id} value={d.id}>{d.username}</option>)}
+                {drivers.map(d => <option key={d.id} value={String(d.id)}>{d.username}</option>)}
               </select>
             </>
           )}
@@ -1364,7 +1364,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       ) : (
         <div className="space-y-4">
           {filteredReports.map(report => {
-            const driver = allUsers.find(u => u.id === report.user_id);
+            const driver = allUsers.find(u => Number(u.id) === Number(report.user_id));
             const logs = getEditLogsByReport(report.id);
             const isExpanded = expandedLogs === report.id;
 
@@ -1398,7 +1398,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                       )}
                       {/* Недельные отчёты — только чтение: редактирование и удаление недоступны */}
                       {/* Редактирование своего дневного отчёта доступно и водителю */}
-                      {isDaily && (user?.role === 'manager' || user?.role === 'admin' || (user?.role === 'driver' && report.user_id === user.id)) && (
+                      {isDaily && (user?.role === 'manager' || user?.role === 'admin' || (user?.role === 'driver' && Number(report.user_id) === Number(user.id))) && (
                         <button onClick={() => setEditingReport(report)}
                           className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Редактировать">
                           <PencilLine className="w-4 h-4" />
@@ -1498,7 +1498,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                             ))}
                           </div>
                         )}
-                        <label className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-all ${(user?.role === 'driver' && report.user_id !== user.id) ? 'hidden' : 'bg-white border-gray-300 text-gray-600 hover:border-amber-400 hover:text-amber-600'}`}
+                        <label className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-all ${(user?.role === 'driver' && Number(report.user_id) !== Number(user.id)) ? 'hidden' : 'bg-white border-gray-300 text-gray-600 hover:border-amber-400 hover:text-amber-600'}`}
                           title="Прикрепить файлы к отчёту (до 1 МБ; большие изображения сжимаются в JPEG)">
                           <Paperclip className="w-3.5 h-3.5" /> Прикрепить файл
                           <input type="file" multiple accept={ACCEPT_ATTR} className="hidden"
