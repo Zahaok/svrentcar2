@@ -200,7 +200,7 @@ function downloadCsv(headers: string[], rows: (string | number)[][], filename: s
 }
 
 export function exportToCSV(reports: any[], users: any[], filename: string = 'reports.csv') {
-  const headers = ['Водитель', 'Год', 'Период (7 дней)', 'ГРНЗ', 'Пробег ТС, км', 'Wheely (общий)', 'Агентское Wheely (-)', 'Парковка аэропорт (-)', 'Трезвый водитель Wheely (-)', 'Бонусы Wheely (+ к 30% водителя)', 'Чаевые Wheely (+ к выплате)', 'Wheely (чистый общий)', 'Wheely водителю (30%)', 'Wheely к выплате (30% + бонусы)', 'Wheely 70% (удерживает сервис, не переводится водителем)', 'Яндекс (общий)', 'Чаевые Яндекс (-)', 'ЗСД (-)', 'Яндекс (чистый)', 'Подлежит переводу Яндекс (65%)', 'Аренда (собственная)', 'ЗСД аренда (-)', 'Аренда водителю (30%)', 'Подлежит переводу по аренде (70%)', 'Почас. часы', 'Компенсации', 'Бонусы корректировок (+)', 'Штрафы (-)', 'ЗСД к выплате (-)', 'Итого к выплате', 'Подлежит переводу (Яндекс + аренда)', 'Комментарий'];
+  const headers = ['Водитель', 'Год', 'Период (7 дней)', 'ГРНЗ', 'Пробег ТС, км', 'Wheely (общий)', 'Агентское Wheely (-)', 'Парковка аэропорт (-)', 'Трезвый водитель Wheely (-)', 'Бонусы Wheely (+ к 30% водителя)', 'Чаевые Wheely (+ к выплате)', 'Wheely (чистый общий)', 'Wheely водителю (30%)', 'Wheely к выплате (30% + бонусы)', 'Wheely 70% (удерживает сервис, не переводится водителем)', 'Яндекс (общий)', 'Чаевые Яндекс (-)', 'ЗСД (-)', 'Яндекс (чистый)', 'Подлежит переводу Яндекс (65%)', 'Аренда (собственная)', 'ЗСД аренда (-)', 'Аренда водителю (30%)', 'Подлежит переводу по аренде (70%)', 'Почас. часы', 'Компенсации', 'Бонусы корректировок (+)', 'Штрафы (-)', 'ЗСД к выплате (-)', 'Итого к выплате', 'Подлежит переводу (Яндекс + аренда)', 'Аванс', 'Комментарий'];
   const rows = reports.map(r => {
     const user = users.find(u => u.id === r.user_id);
     const w = getWheelyBreakdown(r);
@@ -237,6 +237,7 @@ export function exportToCSV(reports: any[], users: any[], filename: string = 're
       r.zsdPayout ?? 0,
       Number.isFinite(r.total_driver_payout) ? Math.round(r.total_driver_payout) : '',
       Math.round(y.managerRepayment + getOwnRentBreakdown(r).managerRepayment), // Подлежит переводу (Яндекс + аренда; Wheely исключён — удерживает сервис)
+      Number.isFinite(Number(r.advance)) ? Math.round(Number(r.advance) * 100) / 100 : '', // Аванс (серверный авторасчёт; 0 при обнулении админом)
       r.comment ?? ''
     ];
   });
@@ -280,7 +281,7 @@ export function exportToExcel(reports: any[], users: any[], filename: string = '
     byDriver.set(dKey, d);
   }
 
-  const detailHeaders = ['Водитель', 'Год', 'Период (7 дней)', 'ГРНЗ', 'Пробег ТС, км', 'Wheely к выплате (30% + бонусы)', 'Яндекс (чистый)', 'Аренда (водителя)', 'Компенсации', 'Бонусы', 'Штрафы', 'ЗСД к выплате', 'Итого к выплате', 'Подлежит переводу', 'Комментарий'];
+  const detailHeaders = ['Водитель', 'Год', 'Период (7 дней)', 'ГРНЗ', 'Пробег ТС, км', 'Wheely к выплате (30% + бонусы)', 'Яндекс (чистый)', 'Аренда (водителя)', 'Компенсации', 'Бонусы', 'Штрафы', 'ЗСД к выплате', 'Итого к выплате', 'Подлежит переводу', 'Аванс', 'Комментарий'];
   const detailRows = reports.map(r => {
     const user = users.find((u: any) => u.id === r.user_id);
     const w = getWheelyBreakdown(r);
@@ -301,6 +302,7 @@ export function exportToExcel(reports: any[], users: any[], filename: string = '
       Math.round(r.zsdPayout ?? 0),
       Math.round(r.total_driver_payout ?? 0),
       Math.round(y.managerRepayment + o.managerRepayment),
+      Number.isFinite(Number(r.advance)) ? Math.round(Number(r.advance) * 100) / 100 : '', // Аванс (серверный авторасчёт; 0 при обнулении админом)
       r.comment ?? '',
     ];
   });

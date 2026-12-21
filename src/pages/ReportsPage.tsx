@@ -8,10 +8,10 @@ import { PeriodKind, periodOf, makePeriod, periodFromReport, formatPeriodLabel, 
 import { getWheelyBreakdown } from '../utils/wheely';
 import { getYandexBreakdown } from '../utils/yandex';
 import { getOwnRentBreakdown } from '../utils/ownRent';
-import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift, Lock, Calculator, Paperclip, Image as ImageIcon, FileText, Download } from 'lucide-react';
+import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift, Lock, Calculator, Paperclip, Image as ImageIcon, FileText, Download, Banknote } from 'lucide-react';
 import FieldHint from '../components/FieldHint';
 import { hourlyRentRate, effectiveDriverRates } from '../utils/settings';
-import { computeAdvanceAuto } from '../utils/advance';
+import { computeAdvanceAuto, resolveAdvance } from '../utils/advance';
 import { buildWeeklyAggregates, aggregateWeek, weekOfDaily, sumNumField } from '../utils/weeklyAggregate';
 import type { ReportAttachment as AggAttachment } from '../utils/attachments';
 import { ReportAttachment, prepareAttachment, downloadAttachment, openAttachment, attachmentBlobUrl, formatFileSize, isImageMime, ACCEPT_ATTR, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_REPORT } from '../utils/attachments';
@@ -835,6 +835,17 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
   const o = getOwnRentBreakdown(report);
   const periodLabel = formatPeriodLabel(periodFromReport(report));
   const totalTransfer = y.managerRepayment + o.managerRepayment;
+  // Аванс: сохранённое серверное значение; если не записан — клиентский авторасчёт
+  // по той же формуле (см. utils/advance.ts / server compute_advance)
+  const advStored = Number((report as any).advance ?? 0);
+  const advanceShown = advStored > 0 ? advStored : resolveAdvance({
+    totalDriverPayout: Number(report.total_driver_payout ?? 0),
+    yandexGross: Number(report.yandex_gross ?? 0),
+    ownRentGross: Number(report.own_rent_gross ?? 0),
+    yandexSharePct: effRates.yandexSharePct,
+    ownRentSharePct: effRates.ownRentSharePct,
+  }, Boolean((report as any).advanceResetByAdmin));
+  const advanceResetFlag = Boolean((report as any).advanceResetByAdmin);
 
   const Row = ({ label, value, tone = 'gray' }: { label: string; value: string; tone?: 'gray' | 'green' | 'red' | 'orange' | 'blue' }) => {
     const tones: Record<string, string> = {
@@ -947,6 +958,10 @@ function ReportDetailView({ report, driverName, onBack }: { report: WeeklyReport
             <span className="text-orange-600 font-medium text-sm flex items-center gap-1.5"><Send className="w-3.5 h-3.5" />Подлежит переводу (Яндекс + аренда)</span>
             <span className="font-bold text-orange-600">{formatCurrency(totalTransfer)}</span>
           </div>
+          <div className="flex justify-between items-center">
+            <span className="text-emerald-700 font-medium text-sm flex items-center gap-1.5"><Banknote className="w-3.5 h-3.5" />Аванс{advanceResetFlag ? ' (обнулён администратором)' : ''}</span>
+            <span className={`font-bold ${advanceShown > 0 ? 'text-emerald-600' : 'text-gray-400'}`}>{formatCurrency(advanceShown)}</span>
+          </div>
           {(report.comment ?? '').trim() !== '' && (
             <div className="flex items-start gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 mt-3">
               <StickyNote className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" />
@@ -981,6 +996,18 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
   const y = getYandexBreakdown(report);
   const o = getOwnRentBreakdown(report);
   const totalTransfer = y.managerRepayment + o.managerRepayment;
+  // Аванс: сохранённое серверное значение; если не записан — клиентский авторасчёт
+  // по той же формуле (см. utils/advance.ts / server compute_advance)
+  const advRates = effectiveDriverRates(report.user_id);
+  const advStored = Number((report as any).advance ?? 0);
+  const advanceShown = advStored > 0 ? advStored : resolveAdvance({
+    totalDriverPayout: Number(report.total_driver_payout ?? 0),
+    yandexGross: Number(report.yandex_gross ?? 0),
+    ownRentGross: Number(report.own_rent_gross ?? 0),
+    yandexSharePct: advRates.yandexSharePct,
+    ownRentSharePct: advRates.ownRentSharePct,
+  }, Boolean((report as any).advanceResetByAdmin));
+  const advanceResetFlag = Boolean((report as any).advanceResetByAdmin);
 
   const Row = ({ label, value, tone = 'gray' }: { label: string; value: string; tone?: 'gray' | 'green' | 'red' | 'orange' | 'blue' }) => {
     const tones: Record<string, string> = {
@@ -1027,6 +1054,7 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
                   <th className="px-2 py-2 font-medium text-right">Аренда</th>
                   <th className="px-2 py-2 font-medium text-right">Штрафы</th>
                   <th className="px-2 py-2 font-medium text-right">К выплате</th>
+                  <th className="px-2 py-2 font-medium text-right">Аванс</th>
                 </tr>
               </thead>
               <tbody>
@@ -1038,6 +1066,7 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
                     <td className="px-2 py-2 text-right text-gray-700">{formatCurrency(d.own_rent_gross)}</td>
                     <td className="px-2 py-2 text-right text-red-600">{(d.fines ?? 0) > 0 ? `−${formatCurrency(d.fines)}` : '—'}</td>
                     <td className="px-2 py-2 text-right font-medium text-amber-600">{formatCurrency(d.total_driver_payout)}</td>
+                    <td className="px-2 py-2 text-right text-emerald-600">{Number(d.advance ?? 0) > 0 ? formatCurrency(Number(d.advance)) : '—'}</td>
                   </tr>
                 ))}
                 <tr className="bg-gray-50 font-semibold">
@@ -1047,6 +1076,7 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
                   <td className="px-2 py-2 text-right">{formatCurrency(report.own_rent_gross)}</td>
                   <td className="px-2 py-2 text-right text-red-600">{(report.fines ?? 0) > 0 ? `−${formatCurrency(report.fines)}` : '—'}</td>
                   <td className="px-2 py-2 text-right text-amber-600">{formatCurrency(report.total_driver_payout)}</td>
+                  <td className="px-2 py-2 text-right text-emerald-600">{advanceShown > 0 ? formatCurrency(advanceShown) : '—'}</td>
                 </tr>
               </tbody>
             </table>
@@ -1117,6 +1147,10 @@ function WeeklyReadOnlyView({ report, dailyReports, onCancel }: {
           <div className="flex justify-between items-center pt-2 border-t border-amber-200">
             <span className="text-orange-700 font-medium flex items-center gap-2"><Send className="w-4 h-4" />Подлежит переводу:</span>
             <span className="text-xl font-bold text-orange-700">{formatCurrency(totalTransfer)}</span>
+          </div>
+          <div className="flex justify-between items-center pt-2 border-t border-amber-200">
+            <span className="text-emerald-700 font-medium flex items-center gap-2"><Banknote className="w-4 h-4" />Аванс{advanceResetFlag ? ' (обнулён администратором)' : ''}:</span>
+            <span className={`text-xl font-bold ${advanceShown > 0 ? 'text-emerald-600' : 'text-gray-400'}`}>{formatCurrency(advanceShown)}</span>
           </div>
           {(report.comment ?? '').trim() !== '' && (
             <div className="pt-2 border-t border-amber-200 text-sm text-slate-700 flex items-start gap-2">
@@ -1301,6 +1335,8 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       adjustmentBonuses: 'Бонусы (корректировки)',
       fines: 'Штрафы',
       zsdPayout: 'ЗСД (из выплаты)',
+      advance: 'Аванс',
+      advanceResetByAdmin: 'Аванс обнулён администратором',
       total_driver_payout: 'Итого'
     };
     return labels[field] || field;
@@ -1542,6 +1578,16 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
                       <span className="text-orange-600 text-sm flex items-center gap-1.5"><Send className="w-3.5 h-3.5" />Подлежит переводу:</span>
                       <span className="font-semibold text-orange-600">{formatCurrency(getYandexBreakdown(report).managerRepayment + getOwnRentBreakdown(report).managerRepayment)}</span>
                     </div>
+                    {(() => {
+                      const adv = Number((report as any).advance ?? 0);
+                      if (adv <= 0) return null;
+                      return (
+                        <div className="flex justify-between items-center">
+                          <span className="text-emerald-700 text-sm flex items-center gap-1.5"><Banknote className="w-3.5 h-3.5" />Аванс:</span>
+                          <span className="font-semibold text-emerald-600">{formatCurrency(adv)}</span>
+                        </div>
+                      );
+                    })()}
                     {(report.comment ?? '').trim() !== '' && (
                       <div className="flex items-start gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700">
                         <StickyNote className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" />
