@@ -17,6 +17,8 @@ const REPORT_NUMERIC_FIELDS = [
     'rent_station_parking_cash', 'rent_station_parking_noncash', 'rent_other_expenses_noncash',
     'hourly_rent_hours', 'compensations',
     'bonuses', 'adjustment_bonuses', 'fines', 'zsd_payout', 'card_expenses', 'fuel_card_expenses', 'total_driver_payout',
+    // Аванс: сумма, автоматически рассчитываемая сервером (см. compute_advance)
+    'advance',
 ];
 const REPORT_TEXT_FIELDS = ['grnz', 'car', 'comment'];
 // Колонки таблицы reports, отличные от имён полей API (snake_case из REPORT_*_FIELDS):
@@ -29,6 +31,29 @@ const REPORT_COLUMN_ALIASES = [
     // Аванс: сумма аванса + флаг ручного обнуления администратором
     'advance_reset_by_admin' => 'advanceResetByAdmin',
 ];
+
+// Глобальные настройки ставок: на клиенте они в localStorage, сервер хранит
+// только индивидуальные проценты водителя (users.rate_*_pct). Фоллбэки совпадают
+// с DEFAULT_SETTINGS (src/utils/settings.ts): Яндекс 35%, собственная аренда 30%.
+function global_settings_map(): array
+{
+    return ['yandexSharePct' => 35.0, 'ownRentSharePct' => 30.0];
+}
+
+// Индивидуальные проценты водителя из БД (users) -> map ставок для report_share_percs.
+function driver_rates_from_db(int $userId): array
+{
+    try {
+        $u = Db::one('SELECT rate_yandex_pct, rate_own_rent_pct FROM users WHERE id = ?', [$userId]);
+    } catch (Throwable $e) {
+        return [];
+    }
+    if (!$u) return [];
+    $out = [];
+    if ($u['rate_yandex_pct'] !== null)   $out['yandexSharePct']   = (float)$u['rate_yandex_pct'];
+    if ($u['rate_own_rent_pct'] !== null) $out['ownRentSharePct']  = (float)$u['rate_own_rent_pct'];
+    return $out;
+}
 
 // ─── Серверный расчёт «Аванс» (advance) ──────────────────────────────────────
 // Формула (синхронизирована с клиентской — src/utils/advance.ts):
@@ -342,6 +367,12 @@ function route_reports(string $method, string $path): void
 
         if (period_exists($targetUserId, $data)) json_out(409, duplicate_error($data['period']));
 
+        // Аванс: сервер — источник правды. Флаг обнуления принимает только администратор
+        // (advance_reset_flag → 403 для других ролей при true).
+        $resetFlag = advance_reset_flag($b, $user) ?? 0;
+        $data['advanceResetByAdmin'] = $resetFlag;
+        $data['advance'] = $resetFlag === 1 ? 0.0 : compute_advance($data, driver_rates_from_db($targetUserId), global_settings_map());
+
         // rates_applied есть только в таблице reports — фиксируем применённые ставки
         $rates = $b['rates_applied'] ?? $b['ratesApplied'] ?? null;
         if (is_array($rates) && $rates !== []) {
@@ -404,7 +435,7 @@ function route_reports(string $method, string $path): void
             $b = body();
             $cols = array_values(array_unique(array_merge(
                 array_map('report_col', report_fields()),
-                ['adjustmentBonuses']
+                ['adjustmentBonuses', 'advanceResetByAdmin'] // корректировки + флаг обнуления аванса
             )));
 
             // Поля, принимаемые из тела запроса: колонки таблицы reports + алиасы camelCase из формы
@@ -424,6 +455,15 @@ function route_reports(string $method, string $path): void
                     $cols, ['year', 'week_number', 'period', 'month', 'day'],
                 ))),
             ]));
+
+            // Аванс (advance): сервер — источник правды, клиентское значение игнорируется.
+            // Флаг ручного обнуления меняет только администратор (иначе 403 / без изменения).
+            $resetReq = advance_reset_flag($b, $user);
+            $resetFlag = $resetReq ?? ((int)($report['advanceResetByAdmin'] ?? $report['advance_reset_by_admin'] ?? 0) === 1 ? 1 : 0);
+            $data['advanceResetByAdmin'] = $resetFlag;
+            $data['advance'] = $resetFlag === 1
+                ? 0.0
+                : compute_advance($data, driver_rates_from_db((int)$report['user_id']), global_settings_map());
 
             $set = [];
             $execParams = [];

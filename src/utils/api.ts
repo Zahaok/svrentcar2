@@ -174,7 +174,7 @@ const REPORT_NUMERIC_FIELDS = [
   'sober_driver', 'wheely_tips', 'yandex_gross', 'yandex_tips', 'zsd',
   'own_rent_gross', 'zsd_own_rent', 'hourly_rent_hours', 'compensations',
   'bonuses', 'adjustmentBonuses', 'fines', 'zsdPayout', 'cardExpenses', 'fuelCardExpenses',
-  'mileage', 'total_driver_payout',
+  'mileage', 'total_driver_payout', 'advance',
 ] as const;
 
 // snake_case-колонки weekly_reports/reports -> camelCase-имена клиента.
@@ -183,6 +183,7 @@ const REPORT_SNAKE_TO_CAMEL: Record<string, string> = {
   zsd_payout: 'zsdPayout',
   card_expenses: 'cardExpenses',
   fuel_card_expenses: 'fuelCardExpenses',
+  advance_reset_by_admin: 'advanceResetByAdmin',
 };
 
 function toNumber(v: unknown): number {
