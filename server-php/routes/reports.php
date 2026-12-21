@@ -26,7 +26,72 @@ const REPORT_COLUMN_ALIASES = [
     'zsd_payout'         => 'zsdPayout',
     'card_expenses'      => 'cardExpenses',
     'fuel_card_expenses' => 'fuelCardExpenses',
+    // Аванс: сумма аванса + флаг ручного обнуления администратором
+    'advance_reset_by_admin' => 'advanceResetByAdmin',
 ];
+
+// ─── Серверный расчёт «Аванс» (advance) ──────────────────────────────────────
+// Формула (синхронизирована с клиентской — src/utils/advance.ts):
+//   Аванс = Итоговый заработок водителя (total_driver_payout)
+//           − Сумма, подлежащая возврату руководителю (переводу):
+//             Яндекс × (100% − yandexShare%) + Собственная аренда × (100% − ownRentShare%).
+// Wheely в «подлежит переводу» не входит (70% удерживает сервис автоматически).
+// Если разница отрицательная — аванс равен 0 (в минус не уходит).
+// При advance_reset_by_admin = 1 аванс всегда 0 и авторасчёт не применяется.
+function rates_pct_map(?array $rates): array
+{
+    $norm = [];
+    if ($rates) {
+        foreach ($rates as $k => $v) {
+            if (is_numeric($v)) $norm[strtolower((string)$k)] = (float)$v;
+        }
+    }
+    return $norm;
+}
+
+// Приоритет ставок: сохранённые в отчёте (rates_applied) > индивидуальные
+// проценты водителя (users.rates_json) > глобальные настройки (settings).
+function report_share_percs(array $report, ?array $driverRates, array $globalSettings): array
+{
+    $stored = null;
+    if (!empty($report['rates_applied'])) {
+        $decoded = is_string($report['rates_applied']) ? json_decode($report['rates_applied'], true) : $report['rates_applied'];
+        if (is_array($decoded)) $stored = $decoded;
+    }
+    $mStored = rates_pct_map($stored);
+    $mDriver = rates_pct_map($driverRates);
+    $mGlobal = rates_pct_map($globalSettings);
+    $pick = function (string $key, float $fallback) use ($mStored, $mDriver, $mGlobal): float {
+        return $mStored[$key] ?? $mDriver[$key] ?? $mGlobal[$key] ?? $fallback;
+    };
+    return [
+        'yandex'   => $pick('yandexsharepct', 35.0),
+        'own_rent' => $pick('ownrentsharepct', 30.0),
+    ];
+}
+
+function compute_advance(array $report, ?array $driverRates, array $globalSettings): float
+{
+    $payout = (float)($report['total_driver_payout'] ?? 0);
+    $percs = report_share_percs($report, $driverRates, $globalSettings);
+    $repayment = round((float)($report['yandex_gross'] ?? 0) * (1 - $percs['yandex'] / 100))
+               + round((float)($report['own_rent_gross'] ?? 0) * (1 - $percs['own_rent'] / 100));
+    return max(0.0, round($payout - $repayment, 2));
+}
+
+// Нормализация флага ручного обнуления аванса из тела запроса.
+// Право обнулять аванс есть ТОЛЬКО у администратора: flag=true от другой роли → 403.
+// Удалить обнуление (false) может только администратор; остальные роли флаг не меняют.
+function advance_reset_flag(array $b, array $user): ?int
+{
+    $raw = $b['advanceResetByAdmin'] ?? $b['advance_reset_by_admin'] ?? null;
+    if ($raw === null) return null;
+    $truthy = !($raw === false || $raw === 0 || $raw === '0' || $raw === '' || $raw === 'false');
+    if (!$truthy && $user['role'] !== 'admin') return null; // не-админ не сбрасывает флаг
+    if (!$truthy) return 0;
+    if ($user['role'] !== 'admin') forbidden('Обнуление аванса доступно только администратору');
+    return 1;
+}
 
 // Имя колонки таблицы reports для поля API
 function report_col(string $f): string
