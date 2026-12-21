@@ -219,6 +219,10 @@ export function normalizeReport(raw: any): any {
     if (snake in out && !(camel in out)) out[camel] = out[snake];
     if (snake in out) delete out[snake];
   }
+  // Корректировки «Бонусы»: фоллбэк camelCase -> snake_case колонка БД -> 0.
+  if ('adjustmentBonuses' in out || 'adjustment_bonuses' in out) {
+    out.adjustmentBonuses = toNumber(out.adjustmentBonuses ?? out.adjustment_bonuses ?? 0);
+  }
   for (const f of REPORT_NUMERIC_FIELDS) {
     if (f in out) out[f] = toNumber(out[f]);
   }
