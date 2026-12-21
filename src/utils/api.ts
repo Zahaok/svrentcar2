@@ -222,6 +222,11 @@ export function normalizeReport(raw: any): any {
   for (const f of REPORT_NUMERIC_FIELDS) {
     if (f in out) out[f] = toNumber(out[f]);
   }
+  // advanceResetByAdmin: TINYINT(1)/0/1/false -> boolean (аванс обнулён администратором вручную)
+  if ('advanceResetByAdmin' in out) {
+    const v = out.advanceResetByAdmin;
+    out.advanceResetByAdmin = !(v === null || v === undefined || v === false || v === 0 || v === '0' || v === '' || v === 'false');
+  }
   if ('id' in out) out.id = String(out.id);
   if ('user_id' in out) out.user_id = String(out.user_id);
   // ставки применены → итог берём из total_driver_payout сервера без повторного пересчёта

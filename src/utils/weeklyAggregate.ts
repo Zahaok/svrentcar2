@@ -130,6 +130,11 @@ export function aggregateWeek(
   // Заправка по расходной карте: справочная сумма дневных отчётов (из выплаты НЕ вычитается)
   const fuelCardExpensesSum = sumNumField(dailyReports, 'fuelCardExpenses');
 
+  // Аванс недели: сумма авансов дневных отчётов (серверный авторасчёт по дням).
+  // Флаг ручного обнуления администратором сохраняется, если обнулён хотя бы один день.
+  const advanceSum = sumNumField(dailyReports, 'advance');
+  const anyAdvanceReset = dailyReports.some(d => Boolean((d as any).advanceResetByAdmin));
+
   // Комментарий: объединение непустых комментариев дней с указанием даты
   const commentParts = dailyReports
     .filter(d => (d.comment ?? '').trim() !== '')
@@ -198,6 +203,8 @@ export function aggregateWeek(
     cardExpenses: Math.round(cardExpenses * 100) / 100,
     fuelCardExpenses: Math.round(fuelCardExpensesSum * 100) / 100,
     total_driver_payout: Math.round(total),
+    advance: Math.round(advanceSum * 100) / 100,
+    advanceResetByAdmin: anyAdvanceReset,
     rates_applied: true,
     comment: commentParts.join('\n') || undefined,
     created_at: firstDate ? firstDate.toISOString() : nowIso,

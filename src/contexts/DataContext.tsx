@@ -79,6 +79,7 @@ const API_FIELD_ALIASES: Record<string, string> = {
   zsdPayout: 'zsdPayout',
   cardExpenses: 'cardExpenses',
   fuelCardExpenses: 'fuelCardExpenses',
+  advanceResetByAdmin: 'advanceResetByAdmin',
 };
 
 function reportPayload(data: Record<string, any>): Record<string, unknown> {
@@ -222,6 +223,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       'fuelCardExpenses',
       'rent_station_parking_cash', 'rent_other_expenses_noncash',
       'comment', 'total_driver_payout',
+      // Аванс: advance — серверный авторасчёт (пересылается для аудита),
+      // advanceResetByAdmin — флаг ручного обнуления (принимает только админ, см. бэкенд)
+      'advance', 'advanceResetByAdmin',
     ];
     const patch: Record<string, unknown> = {};
     for (const field of fields) {

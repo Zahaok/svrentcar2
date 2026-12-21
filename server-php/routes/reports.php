@@ -17,7 +17,9 @@ const REPORT_NUMERIC_FIELDS = [
     'rent_station_parking_cash', 'rent_station_parking_noncash', 'rent_other_expenses_noncash',
     'hourly_rent_hours', 'compensations',
     'bonuses', 'adjustment_bonuses', 'fines', 'zsd_payout', 'card_expenses', 'fuel_card_expenses', 'total_driver_payout',
-    // Аванс: сумма, автоматически рассчитываемая сервером (см. compute_advance)
+    // Аванс: сумма, автоматически рассчитываемая сервером (см. compute_advance).
+    // advanceResetByAdmin — не числовое поле (булев флаг), в список не входит:
+    // нормализуется отдельно и всегда перезаписывается сервером при POST/PUT.
     'advance',
 ];
 const REPORT_TEXT_FIELDS = ['grnz', 'car', 'comment'];
@@ -112,8 +114,12 @@ function advance_reset_flag(array $b, array $user): ?int
     $raw = $b['advanceResetByAdmin'] ?? $b['advance_reset_by_admin'] ?? null;
     if ($raw === null) return null;
     $truthy = !($raw === false || $raw === 0 || $raw === '0' || $raw === '' || $raw === 'false');
-    if (!$truthy && $user['role'] !== 'admin') return null; // не-админ не сбрасывает флаг
-    if (!$truthy) return 0;
+    if (!$truthy) {
+        // «Вернуть авторасчёт» (flag=false) — тоже привилегия администратора:
+        // иначе не-админ мог бы молча снять ручное обнуление аванса.
+        if ($user['role'] !== 'admin') forbidden('Обнуление/возврат авторасчёта аванса доступен только администратору');
+        return 0;
+    }
     if ($user['role'] !== 'admin') forbidden('Обнуление аванса доступно только администратору');
     return 1;
 }
@@ -449,12 +455,23 @@ function route_reports(string $method, string $path): void
                 }
             }
 
+            // Ставки, сохранённые в отчёте (rates_applied — JSON-колонка reports):
+            // нужны compute_advance, чтобы аванс авторасчитывался по тем же процентам,
+        // по которым посчитан итог (приоритет: ставки отчёта > индивидуальные > глобальные).
+        $storedRates = null;
+        if (!empty($report['rates_applied'])) {
+            $decoded = is_string($report['rates_applied']) ? json_decode($report['rates_applied'], true) : $report['rates_applied'];
+            if (is_array($decoded)) $storedRates = $decoded;
+        }
             $data = normalize_report_api(array_merge($report, [
-                // из тела запроса берём только известные поля (+ поля периода)
-                ...array_intersect_key($incoming, array_flip(array_merge(
-                    $cols, ['year', 'week_number', 'period', 'month', 'day'],
-                ))),
-            ]));
+                    // из тела запроса берём только известные поля (+ поля периода)
+                    ...array_intersect_key($incoming, array_flip(array_merge(
+                        $cols, ['year', 'week_number', 'period', 'month', 'day'],
+                    ))),
+                    // ставки из колонки reports.rates_applied (JSON) — для compute_advance
+                    'rates_applied' => $storedRates,
+                ]));
+            unset($data['advanceResetByAdmin']); // булев флаг — не числовое поле (см. REPORT_NUMERIC_FIELDS)
 
             // Аванс (advance): сервер — источник правды, клиентское значение игнорируется.
             // Флаг ручного обнуления меняет только администратор (иначе 403 / без изменения).

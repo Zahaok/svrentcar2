@@ -11,6 +11,7 @@ import { getOwnRentBreakdown } from '../utils/ownRent';
 import { Plus, ChevronDown, ChevronUp, History, PencilLine, Trash2, AlertCircle, Info, Send, StickyNote, Wallet, ArrowLeftRight, Receipt, FileSpreadsheet, Car, Gauge, Eye, X, Gift, Lock, Calculator, Paperclip, Image as ImageIcon, FileText, Download } from 'lucide-react';
 import FieldHint from '../components/FieldHint';
 import { hourlyRentRate, effectiveDriverRates } from '../utils/settings';
+import { computeAdvanceAuto } from '../utils/advance';
 import { buildWeeklyAggregates, aggregateWeek, weekOfDaily, sumNumField } from '../utils/weeklyAggregate';
 import type { ReportAttachment as AggAttachment } from '../utils/attachments';
 import { ReportAttachment, prepareAttachment, downloadAttachment, openAttachment, attachmentBlobUrl, formatFileSize, isImageMime, ACCEPT_ATTR, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_REPORT } from '../utils/attachments';
@@ -163,6 +164,8 @@ interface ReportFormProps {
 }
 
 function ReportForm({ report, userId, driverId, periodKind, readOnly = false, allReports = [], onSave, onCancel, saving = false }: ReportFormProps) {
+  // Роль текущего пользователя — для кнопки «Обнулить аванс» (только администратор)
+  const { user } = useAuth();
   // Процентами управляет администратор: глобальные настройки либо индивидуальные проценты водителя.
   const effRates = effectiveDriverRates(driverId ?? userId);
   const currentYear = new Date().getFullYear();
@@ -211,6 +214,11 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
   const [mileage, setMileage] = useState<NumOrEmpty>(numOrEmpty(report?.mileage));
   // Комментарий к сумме к выплате (произвольный текст)
   const [comment, setComment] = useState<string>(report?.comment ?? '');
+  // ─── Аванс (advance): авторасчёт + ручное обнуление администратором ───
+  // advanceResetByAdmin — сохранённый флаг «админ обнулил аванс» (инициализируется из отчёта).
+  // Пока флаг активен, аванс показывается/сохраняется равным 0 и не перезаписывается
+  // авторасчётом; снять обнуление («вернуть авторасчёт») может только администратор.
+  const [advanceReset, setAdvanceReset] = useState<boolean>(Boolean((report as any)?.advanceResetByAdmin));
   // Вложения к отчёту (рядом с расходами и компенсациями) — см. utils/attachments.ts
   const [attachments, setAttachments] = useState<ReportAttachment[]>(report?.attachments ?? []);
 
@@ -296,6 +304,19 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
   // расходы по расходной карте из выплаты не вычитаются и в раскладке не участвуют)
   const payoutBeforeAdjustments = totalPayout - effectiveCompensations - safe(adjustmentBonuses) + safe(fines) + effZsdPayout;
 
+  // ─── Аванс: автопересчёт в реальном времени (см. utils/advance.ts, серверный compute_advance) ───
+  // Формула: Итог к выплате − Сумма, подлежащая возврату (Яндекс×(100%−доля) + Аренда×(100%−доля));
+  // отрицательная разница -> 0. При advanceReset (ручное обнуление администратором) аванс всегда 0.
+  const advanceAuto = computeAdvanceAuto({
+    totalDriverPayout: safe(totalPayout),
+    yandexGross: safe(yandexGross),
+    ownRentGross: safe(ownRentGross),
+    yandexSharePct: effRates.yandexSharePct,
+    ownRentSharePct: effRates.ownRentSharePct,
+  });
+  const advanceValue = advanceReset ? 0 : advanceAuto;
+  const canResetAdvance = user?.role === 'admin'; // право обнуления — только у администратора (и на бэкенде 403 для остальных)
+
   const periodLabel = formatPeriodLabel(makePeriod(periodKind, year, periodKind === 'daily' ? month : weekNumber, day));
 
   // ─── Режим «только чтение» для недельных отчётов: данные суммируются из дневных ───
@@ -347,6 +368,10 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
       comment: comment.trim(),
       attachments,
       total_driver_payout: safe(totalPayout),
+      // Аванс: автоитог на момент сохранения (сервер пересчитает по своим ставкам — см. compute_advance);
+      // флаг обнуления принимает только администратор (иначе сервер вернёт 403 / проигнорирует)
+      advance: advanceValue,
+      advanceResetByAdmin: canResetAdvance ? advanceReset : undefined,
       // Итог рассчитан по актуальным процентам водителя (см. utils/settings.ts)
       rates_applied: true
     });
@@ -738,6 +763,43 @@ function ReportForm({ report, userId, driverId, periodKind, readOnly = false, al
           <span className="text-orange-700 font-medium flex items-center gap-2"><Send className="w-4 h-4" />Подлежит переводу:</span>
           <span className="text-xl font-bold text-orange-700">{formatCurrency(totalManagerRepayment)}</span>
         </div>
+        {/* Аванс: авторасчёт (заработок − сумма к возврату, не уходит в минус).
+            Обнуление вручную — только администратор; сохранённый флаг обнуления
+            перезаписи авторасчётом не допускает (см. advance_reset_by_admin в БД). */}
+        <div className="flex justify-between items-center pt-2 border-t border-amber-200">
+          <span className="text-emerald-700 font-medium flex items-center gap-2">
+            <Gift className="w-4 h-4" />Аванс
+            <FieldHint text="Рассчитывается автоматически: Итог к выплате − Сумма, подлежащая переводу (Яндекс + собственная аренда). Если сумма к переводу больше заработка — аванс равен 0. Администратор может обнулить аванс вручную — тогда значение останется 0 и не будет пересчитываться до возврата на авторасчёт." />
+          </span>
+          <span className="flex items-center gap-3">
+            {advanceReset ? (
+              <span className="text-xl font-bold text-gray-400 line-through decoration-red-400">{formatCurrency(advanceAuto)}</span>
+            ) : null}
+            <span className={`text-xl font-bold ${advanceValue > 0 ? 'text-emerald-600' : 'text-gray-400'}`}>{formatCurrency(advanceValue)}</span>
+          </span>
+        </div>
+        {canResetAdvance && (
+          <div className="pt-2 border-t border-amber-200 flex flex-wrap items-center gap-2">
+            {!advanceReset ? (
+              <button type="button" onClick={() => setAdvanceReset(true)} disabled={advanceValue === 0}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                title={advanceValue === 0 ? 'Аванс уже равен нулю' : 'Зафиксировать аванс равным 0 (без авторасчёта при повторном открытии)'}>
+                Обнулить аванс
+              </button>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-full bg-red-50 border border-red-200 text-red-600">
+                  <Lock className="w-3 h-3" /> Аванс обнулён администратором
+                </span>
+                <button type="button" onClick={() => setAdvanceReset(false)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-gray-300 text-gray-600 hover:border-emerald-400 hover:text-emerald-600 transition-all"
+                  title="Снять ручное обнуление и вернуть автоматический расчёт аванса">
+                  Вернуть авторасчёт
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <div className="pt-2 border-t border-amber-200">
           <label className="text-gray-600 text-sm mb-1 flex items-center gap-1.5" htmlFor="payout-comment">
             <StickyNote className="w-3.5 h-3.5" /> Комментарий к сумме к выплате

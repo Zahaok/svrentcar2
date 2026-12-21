@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS weekly_reports (
   zsd_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
   card_expenses DECIMAL(12,2) NOT NULL DEFAULT 0, -- Расходы по расходной карте (−): автоподтяжка безналичных расходов, можно переопределить вручную
   fuel_card_expenses DECIMAL(12,2) NOT NULL DEFAULT 0, -- Заправка по расходной карте: СПРАВОЧНАЯ графа корректировок к выплатам (из заработка/выплаты НЕ вычитается)
+  advance DECIMAL(12,2) NOT NULL DEFAULT 0, -- Аванс = итоговый заработок − сумма к возврату (авторасчёт сервера; при advance_reset_by_admin=1 всегда 0)
+  advance_reset_by_admin TINYINT(1) NOT NULL DEFAULT 0, -- флаг ручного обнуления аванса администратором (0 — авторасчёт)
   total_driver_payout DECIMAL(12,2) NOT NULL DEFAULT 0,
   comment TEXT NULL,
   edited_by_admin TINYINT(1) NOT NULL DEFAULT 0,
@@ -158,6 +160,8 @@ CREATE TABLE IF NOT EXISTS reports (
   zsdPayout DECIMAL(12,2) NOT NULL DEFAULT 0,           -- ЗСД к выплате (zsd_payout в weekly_reports)
   cardExpenses DECIMAL(12,2) NOT NULL DEFAULT 0,        -- расходы по расходной карте (card_expenses)
   fuelCardExpenses DECIMAL(12,2) NOT NULL DEFAULT 0,    -- заправка по расходной карте, справочно (fuel_card_expenses)
+  advance DECIMAL(12,2) NOT NULL DEFAULT 0,             -- аванс (авторасчёт сервера), см. weekly_reports.advance
+  advanceResetByAdmin TINYINT(1) NOT NULL DEFAULT 0,    -- флаг ручного обнуления аванса администратором
   grnz VARCHAR(32) NULL,
   mileage DECIMAL(12,2) NOT NULL DEFAULT 0,
   car VARCHAR(191) NULL,
