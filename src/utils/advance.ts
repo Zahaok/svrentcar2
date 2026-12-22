@@ -1,24 +1,9 @@
-// ─── Графа «Аванс» (advance) ───
-// Синхронизировано с серверной формулой compute_advance()
-// (server-php/routes/reports.php) — сервер всегда является источником правды:
-// значение, посчитанное здесь, уходит в UI в реальном времени, а при сохранении
-// аванс пересчитывается на бэкенде по тем же правилам.
-//
-// Формула:
-//   Аванс = Итоговый заработок водителя (total_driver_payout)
-//           − Сумма, подлежащая возврату руководителю (переводу):
-//             Яндекс × (100% − yandexShare%) + Собственная аренда × (100% − ownRentShare%).
-//   Wheely в «подлежит переводу» не входит (70% удерживает сервис автоматически).
-//   Если разница отрицательная — аванс равен 0 (в минус не уходит).
-//   Если администратор обнулил аванс вручную (advanceResetByAdmin), аванс = 0 и
-//   авторасчёт не применяется до возврата на авторасчёт тем же администратором.
-
 export interface AdvanceInput {
   totalDriverPayout: number;
   yandexGross: number;
   ownRentGross: number;
-  yandexSharePct: number;  // процент водителя по Яндекс (например, 35)
-  ownRentSharePct: number; // процент водителя по собственной аренде (например, 30)
+  yandexSharePct: number;
+  ownRentSharePct: number;
 }
 
 /** Сумма, подлежащая возврату руководителю (переводу): Яндекс + собственная аренда. */
@@ -28,11 +13,11 @@ export function managerRepaymentOf(i: AdvanceInput): number {
 }
 
 /**
- * Авто-расчёт аванса. Возвращает max(0, заработок − сумма к возврату)
- * (округление до копеек, как на сервере: round(x, 2)).
+ * Авто-расчёт аванса. Возвращает max(0, сумма к переводу − сумма к выплате),
+ * если сумма к выплате меньше суммы к переводу работодателю; иначе 0.
  */
 export function computeAdvanceAuto(i: AdvanceInput): number {
-  const adv = Number(i.totalDriverPayout ?? 0) - managerRepaymentOf(i);
+  const adv = managerRepaymentOf(i) - Number(i.totalDriverPayout ?? 0);
   return Math.max(0, Math.round(adv * 100) / 100);
 }
 

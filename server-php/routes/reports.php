@@ -114,15 +114,16 @@ function advance_reset_flag(array $b, array $user): ?int
     $raw = $b['advanceResetByAdmin'] ?? $b['advance_reset_by_admin'] ?? null;
     if ($raw === null) return null;
     $truthy = !($raw === false || $raw === 0 || $raw === '0' || $raw === '' || $raw === 'false');
-    if (!$truthy) {
-        // «Вернуть авторасчёт» (flag=false) — тоже привилегия администратора:
-        // иначе не-админ мог бы молча снять ручное обнуление аванса.
-        if ($user['role'] !== 'admin') forbidden('Обнуление/возврат авторасчёта аванса доступен только администратору');
-        return 0;
+    if ($user['role'] !== 'admin') {
+        if ($truthy) {
+            forbidden('Обнуление аванса доступно только администратору');
+        }
+        // Не-админ прислал false/0 (штатный сериализованный дефолт формы) — не меняем флаг
+        return null;
     }
-    if ($user['role'] !== 'admin') forbidden('Обнуление аванса доступно только администратору');
-    return 1;
+    return $truthy ? 1 : 0;
 }
+
 
 // Имя колонки таблицы reports для поля API
 function report_col(string $f): string
@@ -234,6 +235,11 @@ function report_body_aliases(): array
 // поля API (snake_case) переименовываются в camelCase-колонки корректировок схемы reports.
 function normalize_report_api(array $b): array
 {
+    foreach (REPORT_COLUMN_ALIASES as $field => $col) {
+        if ($field !== $col && !array_key_exists($field, $b) && array_key_exists($col, $b)) {
+            $b[$field] = $b[$col];
+        }
+    }
     $out = normalize_report($b);
     foreach (REPORT_COLUMN_ALIASES as $field => $col) {
         if ($field !== $col && array_key_exists($field, $out)) {
@@ -243,6 +249,7 @@ function normalize_report_api(array $b): array
     }
     return $out;
 }
+
 
 // Вложения отчёта (из report_attachments) -> DTO-массив для поля attachments
 function report_attachments_dto(int $reportId): array
