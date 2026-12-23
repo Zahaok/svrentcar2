@@ -81,6 +81,15 @@ export function DailyReportForm({ report, userId, driverId, periodKind, onSave, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [report?.id, driverId, periodKind]);
 
+  // Страховка от «залипания» даты: если после смены месяца/дня состояние почему-то
+  // не обновилось (например, значение дня выходит за границы нового месяца),
+  // принудительно приводим его к допустимому диапазону выбранного месяца.
+  useEffect(() => {
+    const maxDay = daysInMonth(year, month);
+    if (day > maxDay) setDay(maxDay);
+    if (day < 1) setDay(1);
+  }, [year, month, day]);
+
   const wheely = getWheelyBreakdown({
     user_id: driverId ?? userId,
     wheely_gross: safe(wheelyGross),
@@ -194,7 +203,8 @@ export function DailyReportForm({ report, userId, driverId, periodKind, onSave, 
             <label className="text-gray-600 text-sm mb-1 block">Год</label>
             <select value={year} onChange={e => setYear(Number(e.target.value))}
               className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400">
-              {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+              {Array.from(new Set([currentYear - 1, currentYear, currentYear + 1, year]
+                .filter(y => y >= 2000 && y <= 2100))).sort((a, b) => a - b).map(y => <option key={y} value={y}>{y}</option>)}
             </select>
           </div>
           {periodKind === 'weekly' ? (
