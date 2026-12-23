@@ -19,7 +19,7 @@ interface FieldDef {
 
 const FIELDS: FieldDef[] = [
   { key: 'wheelySharePct', title: 'Доля водителя по Wheely', hint: 'Процент от чистого заработка Wheely, который получает водитель. Остаток удерживает сервис и автоматически переводит работодателю.', suffix: '%', min: 1, max: 99, step: 0.5, defaults: DEFAULT_SETTINGS.wheelySharePct },
-  { key: 'yandexSharePct', title: 'Доля водителя по Яндекс', hint: 'Не участвует в расчёте: весь общий доход Яндекс подлежит переводу руководителю (доля водителя фиксирована — 0%).', suffix: '%', min: 1, max: 99, step: 0.5, defaults: DEFAULT_SETTINGS.yandexSharePct },
+  { key: 'yandexSharePct', title: 'Доля водителя по Яндекс', hint: 'Процент от общего дохода Яндекс («база» водителя) — автоматически считается в его заработке. На сумму перевода руководителю не влияет: весь общий доход Яндекс подлежит переводу (100%).', suffix: '%', min: 1, max: 99, step: 0.5, defaults: DEFAULT_SETTINGS.yandexSharePct },
   { key: 'ownRentSharePct', title: 'Доля водителя по личной аренде', hint: 'Процент от общего дохода по собственной аренде. Остаток подлежит переводу руководителю.', suffix: '%', min: 1, max: 99, step: 0.5, defaults: DEFAULT_SETTINGS.ownRentSharePct },
   { key: 'hourlyRentRateRub', title: 'Стоимость часа почасовой аренды', hint: 'Сумма в рублях за один час почасовой аренды (по умолчанию 500 ₽). Можно увеличить, например, до 600 ₽. Для отдельного водителя ставку можно переопределить индивидуально на странице «Пользователи» (блок «Проценты заработка»).', suffix: '₽', min: 0, max: 1_000_000, step: 50, defaults: DEFAULT_SETTINGS.hourlyRentRateRub },
 ];
@@ -117,7 +117,7 @@ export default function SettingsPage() {
         <h3 className="text-gray-900 font-semibold mb-3 text-sm">Как это применяется</h3>
         <ul className="space-y-2 text-sm text-gray-600 list-disc pl-5">
           <li><b className="text-gray-900">Wheely:</b> (общий − агентское − парковка − трезвый водитель) × {Number(form.wheelySharePct) || DEFAULT_SETTINGS.wheelySharePct}% + бонусы → к выплате</li>
-          <li><b className="text-gray-900">Яндекс:</b> весь общий доход (100%) подлежит переводу руководителю; чистый доход по Яндекс = общий − чаевые − ЗСД</li>
+          <li><b className="text-gray-900">Яндекс:</b> общий × {Number(form.yandexSharePct) || DEFAULT_SETTINGS.yandexSharePct}% − чаевые − ЗСД → заработок водителя; руководителю подлежит переводу весь общий доход (100%)</li>
           <li><b className="text-gray-900">Личная аренда:</b> общий × {Number(form.ownRentSharePct) || DEFAULT_SETTINGS.ownRentSharePct}% → водителю; {100 - (Number(form.ownRentSharePct) || DEFAULT_SETTINGS.ownRentSharePct)}% — подлежит переводу</li>
           <li><b className="text-gray-900">Почасовая аренда:</b> часы × {Number(form.hourlyRentRateRub)} ₽</li>
         </ul>

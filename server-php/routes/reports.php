@@ -35,15 +35,16 @@ const REPORT_COLUMN_ALIASES = [
 ];
 
 // Глобальные настройки ставок: на клиенте они в localStorage, сервер хранит
-// только индивидуальные проценты водителя (users.rate_*_pct). Фоллбэк по собственной
-// аренде совпадает с DEFAULT_SETTINGS (src/utils/settings.ts): 30%.
-// Доля водителя по Яндекс фиксирована — 0%: весь общий доход подлежит переводу
-// руководителю (синхронизировано с src/utils/yandex.ts).
-const YANDEX_DRIVER_SHARE_PCT = 0.0;
+// только индивидуальные проценты водителя (users.rate_*_pct). Фоллбэки совпадают
+// с DEFAULT_SETTINGS (src/utils/settings.ts): Яндекс 35%, собственная аренда 30%.
+// Важно: по Яндекс доля водителя (35%) участвует только в расчёте его заработка («база»),
+// а руководителю подлежит переводу ВЕСЬ общий доход Яндекс (100%) — синхронизировано
+// с src/utils/yandex.ts.
+const YANDEX_MANAGER_REPAYMENT_SHARE = 1.0; // 100% общего дохода Яндекс переводится руководителю
 
 function global_settings_map(): array
 {
-    return ['yandexSharePct' => YANDEX_DRIVER_SHARE_PCT, 'ownRentSharePct' => 30.0];
+    return ['yandexSharePct' => 35.0, 'ownRentSharePct' => 30.0];
 }
 
 // Индивидуальные проценты водителя из БД (users) -> map ставок для report_share_percs.
@@ -105,8 +106,8 @@ function compute_advance(array $report, ?array $driverRates, array $globalSettin
 {
     $payout = (float)($report['total_driver_payout'] ?? 0);
     $percs = report_share_percs($report, $driverRates, $globalSettings);
-    // По Яндекс доля водителя фиксирована 0% — весь общий доход переводится руководителю.
-    $repayment = round((float)($report['yandex_gross'] ?? 0) * (1 - YANDEX_DRIVER_SHARE_PCT / 100))
+    // По Яндекс руководителю переводится весь общий доход (100%), независимо от доли водителя.
+    $repayment = round((float)($report['yandex_gross'] ?? 0) * YANDEX_MANAGER_REPAYMENT_SHARE)
                + round((float)($report['own_rent_gross'] ?? 0) * (1 - $percs['own_rent'] / 100));
     return max(0.0, round($payout - $repayment, 2));
 }

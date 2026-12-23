@@ -57,7 +57,7 @@ export function calculateDriverPayout(p: PayoutInput): number {
     bonuses: p.bonuses,
   }).net;
 
-  // Чистый доход по Яндекс: общий доход − чаевые − ЗСД (весь общий доход подлежит переводу руководителю)
+  // Чистый заработок по Яндекс: база (доля водителя, по умолчанию 35%) − чаевые − ЗСД; руководителю переводится весь общий доход
   const yandex = getYandexBreakdown({
     user_id: p.user_id,
     yandex_gross: p.yandexGross,

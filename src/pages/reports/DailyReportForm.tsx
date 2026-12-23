@@ -370,8 +370,8 @@ export function DailyReportForm({ report, userId, driverId, periodKind, onSave, 
 
         <div className="bg-gray-50 rounded-xl p-4 border border-gray-200 space-y-2 text-sm">
           <div className="flex justify-between items-center">
-            <span className="text-gray-600">База (100% от общего дохода)</span>
-            <span className="text-gray-900 font-medium">{formatCurrency(yandex.gross)}</span>
+            <span className="text-gray-600">База ({pct(effRates.yandexSharePct / 100)} от общего дохода)</span>
+            <span className="text-gray-900 font-medium">{formatCurrency(yandex.base)}</span>
           </div>
           {yandex.tips > 0 && (
             <div className="flex justify-between items-center pl-3 border-l-2 border-red-300">
