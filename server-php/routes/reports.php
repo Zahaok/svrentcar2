@@ -458,8 +458,11 @@ function route_reports(string $method, string $path): void
             )));
 
             // Поля, принимаемые из тела запроса: колонки таблицы reports + алиасы camelCase из формы
+            // Поля, принимаемые из тела запроса: колонки таблицы reports + поля периода + алиасы camelCase из формы
+ 
+            $allowedKeys = array_merge($cols, ['year', 'week_number', 'period', 'month', 'day']);
             $incoming = [];
-            foreach ($cols as $f) {
+            foreach ($allowedKeys as $f) {
                 if (array_key_exists($f, $b)) $incoming[$f] = $b[$f];
             }
             foreach (report_body_aliases() as $camel => $col) {
@@ -467,6 +470,7 @@ function route_reports(string $method, string $path): void
                     $incoming[$col] = $b[$camel];
                 }
             }
+
 
             // Ставки, сохранённые в отчёте (rates_applied — JSON-колонка reports):
             // нужны compute_advance, чтобы аванс авторасчитывался по тем же процентам,
@@ -476,14 +480,11 @@ function route_reports(string $method, string $path): void
             $decoded = is_string($report['rates_applied']) ? json_decode($report['rates_applied'], true) : $report['rates_applied'];
             if (is_array($decoded)) $storedRates = $decoded;
         }
-            $data = normalize_report_api(array_merge($report, [
-                    // из тела запроса берём только известные поля (+ поля периода)
-                    ...array_intersect_key($incoming, array_flip(array_merge(
-                        $cols, ['year', 'week_number', 'period', 'month', 'day'],
-                    ))),
-                    // ставки из колонки reports.rates_applied (JSON) — для compute_advance
-                    'rates_applied' => $storedRates,
-                ]));
+ 
+           $data = normalize_report_api(array_merge($report, $incoming, [
+                'rates_applied' => $storedRates,
+            ]));
+
             unset($data['advanceResetByAdmin']); // булев флаг — не числовое поле (см. REPORT_NUMERIC_FIELDS)
 
             // Аванс (advance): сервер — источник правды, клиентское значение игнорируется.
