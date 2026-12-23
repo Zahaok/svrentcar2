@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { WeeklyReport } from '../../types';
 import { calculateDriverPayout, getWeekNumber, formatCurrency, effectiveZsdPayout, effectiveCardExpenses } from '../../utils/calculations';
 import { PeriodKind, makePeriod, formatPeriodLabel, daysInMonth } from '../../utils/period';
@@ -69,6 +69,17 @@ export function DailyReportForm({ report, userId, driverId, periodKind, onSave, 
     const m = Math.max(0, c - safe(report?.sober_driver ?? 0));
     return m > 0 ? m : '';
   });
+
+  // Если компонент переиспользован без размонтирования (например, при смене
+  // редактируемого отчёта или водителя), синхронизируем период и поля с новым report,
+  // чтобы у водителя снова была возможность менять дату отчёта.
+  useEffect(() => {
+    setYear(report?.year || currentYear);
+    setWeekNumber(report?.week_number || currentWeek);
+    setMonth(report?.month || currentMonth);
+    setDay(report?.day || currentDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report?.id, driverId, periodKind]);
 
   const wheely = getWheelyBreakdown({
     user_id: driverId ?? userId,

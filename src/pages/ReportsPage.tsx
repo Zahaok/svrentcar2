@@ -257,6 +257,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
           </div>
         )}
         <DailyReportForm
+          key={`${editingReport?.id ?? 'new'}-${editingReport?.user_id ?? formDriverId ?? user?.id ?? ''}`}
           report={editingReport || undefined}
           userId={editingReport?.user_id || (formDriverId || user!.id)}
           driverId={editingReport?.user_id ?? (formDriverId || user?.id)}
