@@ -66,7 +66,7 @@ export default function DashboardPage() {
     const avgPayout = userReports.length > 0 ? totalPayout / userReports.length : 0;
     // Wheely к выплате: (общий − вычеты) × 30% + бонусы
     const totalWheely = userReports.reduce((sum, r) => sum + getWheelyBreakdown(r).net, 0);
-    // Чистый Яндекс: база 35% − чаевые − ЗСД; возврат руководителю: 65% от общего дохода
+    // Чистый Яндекс: база (доля водителя) − чаевые − ЗСД; перевод руководителю: весь общий доход (100%)
     const totalYandex = userReports.reduce((sum, r) => sum + getYandexBreakdown(r).net, 0);
     const totalYandexRepayment = userReports.reduce((sum, r) => sum + getYandexBreakdown(r).managerRepayment, 0);
     const totalOwnRentRepayment = userReports.reduce((sum, r) => sum + getOwnRentBreakdown(r).managerRepayment, 0);

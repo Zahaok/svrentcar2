@@ -6,9 +6,11 @@ export interface AdvanceInput {
   ownRentSharePct: number;
 }
 
-/** Сумма, подлежащая возврату руководителю (переводу): Яндекс + собственная аренда. */
+/** Сумма, подлежащая возврату руководителю (переводу): Яндекс (весь общий доход, 100%) + собственная аренда. */
 export function managerRepaymentOf(i: AdvanceInput): number {
-  return Math.round(i.yandexGross * (1 - i.yandexSharePct / 100))
+  // По Яндекс руководителю переводится весь общий доход (100%), независимо от доли водителя
+  // (см. utils/yandex.ts). i.yandexSharePct сохранён для совместимости вызовов и в «переводе» не участвует.
+  return Math.round(i.yandexGross)
        + Math.round(i.ownRentGross * (1 - i.ownRentSharePct / 100));
 }
 

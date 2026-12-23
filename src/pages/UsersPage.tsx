@@ -16,7 +16,7 @@ const roleColors: Record<Role, string> = {
 type RateKey = keyof DriverRates;
 const RATE_FIELDS: { key: RateKey; title: string; def: number; unit: '%' | '₽'; min: number }[] = [
   { key: 'wheelySharePct', title: 'Доля по Wheely', def: DEFAULT_SETTINGS.wheelySharePct, unit: '%', min: 1 },
-  { key: 'yandexSharePct', title: 'Доля по Яндекс', def: DEFAULT_SETTINGS.yandexSharePct, unit: '%', min: 1 },
+  { key: 'yandexSharePct', title: 'Доля по Яндекс (перевод руководителю — весь общий доход)', def: DEFAULT_SETTINGS.yandexSharePct, unit: '%', min: 1 },
   { key: 'ownRentSharePct', title: 'Доля личной аренды', def: DEFAULT_SETTINGS.ownRentSharePct, unit: '%', min: 1 },
   // Четвёртое поле — индивидуальная стоимость часа почасовой аренды (рубли, а не проценты)
   { key: 'hourlyRentRateRub', title: 'Почасовая аренда (часы)', def: DEFAULT_SETTINGS.hourlyRentRateRub, unit: '₽', min: 0 },

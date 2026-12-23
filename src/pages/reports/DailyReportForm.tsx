@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { WeeklyReport } from '../../types';
 import { calculateDriverPayout, getWeekNumber, formatCurrency, effectiveZsdPayout, effectiveCardExpenses } from '../../utils/calculations';
 import { PeriodKind, makePeriod, formatPeriodLabel, daysInMonth } from '../../utils/period';
@@ -69,6 +69,26 @@ export function DailyReportForm({ report, userId, driverId, periodKind, onSave, 
     const m = Math.max(0, c - safe(report?.sober_driver ?? 0));
     return m > 0 ? m : '';
   });
+
+  // Если компонент переиспользован без размонтирования (например, при смене
+  // редактируемого отчёта или водителя), синхронизируем период и поля с новым report,
+  // чтобы у водителя снова была возможность менять дату отчёта.
+  useEffect(() => {
+    setYear(report?.year || currentYear);
+    setWeekNumber(report?.week_number || currentWeek);
+    setMonth(report?.month || currentMonth);
+    setDay(report?.day || currentDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report?.id, driverId, periodKind]);
+
+  // Страховка от «залипания» даты: если после смены месяца/дня состояние почему-то
+  // не обновилось (например, значение дня выходит за границы нового месяца),
+  // принудительно приводим его к допустимому диапазону выбранного месяца.
+  useEffect(() => {
+    const maxDay = daysInMonth(year, month);
+    if (day > maxDay) setDay(maxDay);
+    if (day < 1) setDay(1);
+  }, [year, month, day]);
 
   const wheely = getWheelyBreakdown({
     user_id: driverId ?? userId,
@@ -183,7 +203,8 @@ export function DailyReportForm({ report, userId, driverId, periodKind, onSave, 
             <label className="text-gray-600 text-sm mb-1 block">Год</label>
             <select value={year} onChange={e => setYear(Number(e.target.value))}
               className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-400">
-              {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+              {Array.from(new Set([currentYear - 1, currentYear, currentYear + 1, year]
+                .filter(y => y >= 2000 && y <= 2100))).sort((a, b) => a - b).map(y => <option key={y} value={y}>{y}</option>)}
             </select>
           </div>
           {periodKind === 'weekly' ? (
