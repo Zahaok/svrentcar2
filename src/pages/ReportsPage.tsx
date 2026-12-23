@@ -69,29 +69,14 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
     }
     return [...filtered].sort(comparePeriodsDesc);
   }, [reports, user, selectedDriver, periodKind]);
-
-  const handleSave = async (data: any) => {
+ 
+ const handleSave = async (data: any) => {
     setError('');
     if (!isDaily) {
       setError('Еженедельные отчёты формируются автоматически из ежедневных и доступны только для чтения. Измените дневные отчёты нужной недели.');
       return;
     }
-    // Защита от «залипания» даты в форме: если редактируемому отчёту почему-то
-    // передались те же год/месяц/день, что были сохранены, а остальные поля не менялись —
-    // показываем подсказку вместо тихого сохранения прежней даты.
-    if (editingReport) {
-      const periodUnchanged = editingReport.year === data.year
-        && editingReport.month === data.month
-        && editingReport.day === data.day;
-      if (periodUnchanged) {
-        const numericFields = ['yandex_gross', 'wheely_gross', 'own_rent_gross', 'zsd', 'mileage', 'comment'];
-        const fieldsChanged = numericFields.some(f => (data as any)[f] !== (editingReport as any)[f]);
-        if (!fieldsChanged) {
-          setError('Дата отчёта не изменилась. Выберите другой месяц/день в блоке «Отчётный период», затем нажмите «Сохранить».');
-          return;
-        }
-      }
-    }
+
     if (editingReport) {
       if (user?.role === 'driver' && Number(editingReport.user_id) !== Number(user.id)) {
         setError('Водители могут редактировать только свои отчёты');
@@ -120,6 +105,7 @@ export default function ReportsPage({ periodKind = 'weekly' }: { periodKind?: Pe
       setShowForm(false);
     }
   };
+
 
   const handleExportExcel = () => {
     exportToExcel(filteredReports, allUsers, `SVdrivers_statistika_${new Date().toISOString().slice(0, 10)}.xls`);
