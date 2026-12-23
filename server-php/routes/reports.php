@@ -35,11 +35,15 @@ const REPORT_COLUMN_ALIASES = [
 ];
 
 // Глобальные настройки ставок: на клиенте они в localStorage, сервер хранит
-// только индивидуальные проценты водителя (users.rate_*_pct). Фоллбэки совпадают
-// с DEFAULT_SETTINGS (src/utils/settings.ts): Яндекс 35%, собственная аренда 30%.
+// только индивидуальные проценты водителя (users.rate_*_pct). Фоллбэк по собственной
+// аренде совпадает с DEFAULT_SETTINGS (src/utils/settings.ts): 30%.
+// Доля водителя по Яндекс фиксирована — 0%: весь общий доход подлежит переводу
+// руководителю (синхронизировано с src/utils/yandex.ts).
+const YANDEX_DRIVER_SHARE_PCT = 0.0;
+
 function global_settings_map(): array
 {
-    return ['yandexSharePct' => 35.0, 'ownRentSharePct' => 30.0];
+    return ['yandexSharePct' => YANDEX_DRIVER_SHARE_PCT, 'ownRentSharePct' => 30.0];
 }
 
 // Индивидуальные проценты водителя из БД (users) -> map ставок для report_share_percs.
@@ -61,7 +65,7 @@ function driver_rates_from_db(int $userId): array
 // Формула (синхронизирована с клиентской — src/utils/advance.ts):
 //   Аванс = Итоговый заработок водителя (total_driver_payout)
 //           − Сумма, подлежащая возврату руководителю (переводу):
-//             Яндекс × (100% − yandexShare%) + Собственная аренда × (100% − ownRentShare%).
+//             Яндекс (весь общий доход, 100%) + Собственная аренда × (100% − ownRentShare%).
 // Wheely в «подлежит переводу» не входит (70% удерживает сервис автоматически).
 // Если разница отрицательная — аванс равен 0 (в минус не уходит).
 // При advance_reset_by_admin = 1 аванс всегда 0 и авторасчёт не применяется.
@@ -101,7 +105,8 @@ function compute_advance(array $report, ?array $driverRates, array $globalSettin
 {
     $payout = (float)($report['total_driver_payout'] ?? 0);
     $percs = report_share_percs($report, $driverRates, $globalSettings);
-    $repayment = round((float)($report['yandex_gross'] ?? 0) * (1 - $percs['yandex'] / 100))
+    // По Яндекс доля водителя фиксирована 0% — весь общий доход переводится руководителю.
+    $repayment = round((float)($report['yandex_gross'] ?? 0) * (1 - YANDEX_DRIVER_SHARE_PCT / 100))
                + round((float)($report['own_rent_gross'] ?? 0) * (1 - $percs['own_rent'] / 100));
     return max(0.0, round($payout - $repayment, 2));
 }

@@ -82,6 +82,8 @@ export function subscribeSettings(fn: (s: RateSettings) => void): () => void {
 // Удобные геттеры долей (в долях единицы) для модулей расчёта.
 // Необязательный userId — эффективная доля конкретного водителя (индивидуальная или глобальная).
 export const wheelyShare = (userId?: string | number | null) => effectiveDriverRates(userId).wheelySharePct / 100;
+// Примечание: по Яндекс доля водителя фиксирована — весь общий доход подлежит переводу
+// руководителю (см. utils/yandex.ts), поэтому этот геттер в расчёте Яндекс не участвует.
 export const yandexShare = (userId?: string | number | null) => effectiveDriverRates(userId).yandexSharePct / 100;
 export const ownRentShare = (userId?: string | number | null) => effectiveDriverRates(userId).ownRentSharePct / 100;
 // Стоимость часа почасовой аренды. Необязательный userId — индивидуальная ставка

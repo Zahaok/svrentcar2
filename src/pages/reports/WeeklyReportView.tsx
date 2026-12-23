@@ -151,7 +151,7 @@ export function WeeklyReportView({
         <div className="bg-white shadow-sm border border-gray-200 rounded-xl p-5 space-y-1">
           <h3 className="text-gray-900 font-semibold mb-2">Доход по Яндекс</h3>
           <Row label="Общий заработок" value={formatCurrency(y.gross)} />
-          <Row label={`Доля водителя (${pct(effectiveDriverRates(report.user_id).yandexSharePct / 100)})`} value={formatCurrency(y.base)} tone="green" />
+          <Row label="База (100% от общего дохода)" value={formatCurrency(y.gross)} tone="green" />
           {y.tips > 0 && <Row label="− Чаевые (переданы наличными)" value={`−${formatCurrency(y.tips)}`} tone="red" />}
           {y.zsd > 0 && <Row label="− ЗСД" value={`−${formatCurrency(y.zsd)}`} tone="red" />}
           <Row label="Чистый доход по Яндекс" value={formatCurrency(y.net)} tone="blue" />
